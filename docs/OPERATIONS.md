@@ -127,6 +127,8 @@ The app cannot find these names. Remove them by hand if the person asks:
 - A name with a different spelling, if it is not the name in the settings of the
   device.
 - A name in the comments of a report.
+- A name on a report that a teammate edited at the time of the delete, or without a
+  network before it. The edit writes the old name again when it arrives.
 - A name on the reports of a team that removed the person, or on a report from
   after the person left the team.
 - A name in a sheet that the team disconnected, in the version history of a sheet,
@@ -134,6 +136,10 @@ The app cannot find these names. Remove them by hand if the person asks:
 
 The sheet changes a few minutes after the delete. If a row still shows the name,
 an admin can export the event again in the settings.
+
+The export adds a changed report that the sheet does not have. So an old event tab
+that the team deleted can come back with only the reports of this person. The team
+can delete the tab again.
 
 Do not delete an account only in the Firebase console. The person then stays in
 the member lists, and a team can lose its owner.

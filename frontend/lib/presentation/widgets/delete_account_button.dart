@@ -32,8 +32,14 @@ class _DeleteAccountButtonState extends ConsumerState<DeleteAccountButton> {
       'delete your account',
     );
     // A team can share a tablet, so this can be the name of another scout.
-    final name = (ref.read(settingsProvider)[PrefKeys.scouterName] ?? '')
+    final stored = (ref.read(settingsProvider)[PrefKeys.scouterName] ?? '')
         .trim();
+    // Without a team, the person cannot open the settings to correct the name.
+    final ask =
+        stored.isNotEmpty && ref.read(authProvider).currentTeamId == null;
+    final isMine = ask ? await _askIfMine(stored) : true;
+    if (isMine == null || !mounted) return;
+    final name = isMine ? stored : '';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => TypeToConfirmDialog(
@@ -43,9 +49,9 @@ class _DeleteAccountButtonState extends ConsumerState<DeleteAccountButton> {
           'This deletes your account, your name, and your email address, and '
               'takes you out of every team. You cannot undo it.',
           if (name.isNotEmpty)
-            'It also removes the name "$name" from the reports of your teams. '
-                'If that is not your name, cancel and change it in the '
-                'settings first.',
+            'It also removes the name "$name" from the reports of your teams.'
+                '${ask ? '' : ' If that is not your name, cancel and change '
+                          'it in the settings first.'}',
           'If you own a team, transfer or delete it first.',
           'Your reports stay with your teams, but without your name. Reports '
               'that still wait on your other devices are lost.',
@@ -70,6 +76,9 @@ class _DeleteAccountButtonState extends ConsumerState<DeleteAccountButton> {
     );
     unawaited(navigator.push(progress));
     try {
+      // The server takes the stored name off the reports, so clear the name of
+      // another scout first.
+      if (!isMine) await ref.read(settingsProvider.notifier).setScouterName('');
       await ref.read(authProvider.notifier).deleteAccount();
       // The sign-in screen is now below. This widget can be gone already.
       if (navigator.mounted) navigator.popUntil((route) => route.isFirst);
@@ -80,6 +89,33 @@ class _DeleteAccountButtonState extends ConsumerState<DeleteAccountButton> {
       if (mounted) setState(() => _deleting = false);
     }
   }
+
+  /// Null if the person cancels.
+  Future<bool?> _askIfMine(String name) => showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text('is "$name" your name?'),
+      scrollable: true,
+      content: const Text(
+        'This device uses that name for new reports. If it is yours, it is '
+        'removed from the reports of the teams that you were in.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('cancel'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('not my name'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('my name'),
+        ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {

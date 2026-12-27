@@ -12,19 +12,26 @@ import 'package:frontend/presentation/widgets/delete_account_button.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeAuth extends AuthNotifier {
+  _FakeAuth({this.teamId});
+
+  final String? teamId;
+  String? nameAtDelete;
   int calls = 0;
   Future<void> Function() answer = () async {};
 
   @override
-  AuthState build() => const AuthState(
-    status: AuthStatus.authenticated,
+  AuthState build() => AuthState(
+    status: teamId == null
+        ? AuthStatus.needsTeamSelection
+        : AuthStatus.authenticated,
     userId: 'alice',
-    currentTeamId: 'teamA',
+    currentTeamId: teamId,
   );
 
   @override
   Future<void> deleteAccount() async {
     calls++;
+    nameAtDelete = ref.read(settingsProvider)[PrefKeys.scouterName];
     await answer();
     state = const AuthState(status: AuthStatus.unauthenticated);
   }
@@ -38,10 +45,14 @@ void main() {
   late ProviderContainer container;
 
   /// Opens the button on a page above "home", as the settings are.
-  Future<void> open(WidgetTester tester, {String name = ''}) async {
+  Future<void> open(
+    WidgetTester tester, {
+    String name = '',
+    String? teamId = 'teamA',
+  }) async {
     SharedPreferences.setMockInitialValues({PrefKeys.scouterName: name});
     final prefs = await SharedPreferences.getInstance();
-    auth = _FakeAuth();
+    auth = _FakeAuth(teamId: teamId);
     container = ProviderContainer(
       overrides: [
         authProvider.overrideWith(() => auth),
@@ -100,6 +111,41 @@ void main() {
     await open(tester, name: ' Dana ');
     await openDialog(tester);
     expect(find.textContaining('also removes the name "Dana"'), findsOneWidget);
+  });
+
+  // The settings need a team, so a person without one cannot correct the name.
+  for (final (answer, sent) in [('not my name', ''), ('my name', 'Dana')]) {
+    testWidgets('without a team, asks whose name it is: $answer', (
+      tester,
+    ) async {
+      await open(tester, name: 'Dana', teamId: null);
+      await openDialog(tester);
+      expect(field, findsNothing);
+      await tester.tap(find.widgetWithText(TextButton, answer));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('in the settings first'), findsNothing);
+      expect(
+        find.textContaining('also removes the name "Dana"'),
+        sent.isEmpty ? findsNothing : findsOneWidget,
+      );
+      expect(container.read(settingsProvider)[PrefKeys.scouterName], 'Dana');
+
+      await tester.enterText(field, 'delete');
+      await tester.pump();
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(auth.nameAtDelete, sent);
+    });
+  }
+
+  testWidgets('a cancel of the name question changes nothing', (tester) async {
+    await open(tester, name: 'Dana', teamId: null);
+    await openDialog(tester);
+    await tester.tap(find.widgetWithText(TextButton, 'cancel'));
+    await tester.pumpAndSettle();
+    expect(field, findsNothing);
+    expect(auth.calls, 0);
+    expect(container.read(settingsProvider)[PrefKeys.scouterName], 'Dana');
   });
 
   testWidgets('says nothing about a name that is not there', (tester) async {

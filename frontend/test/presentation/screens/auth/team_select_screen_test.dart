@@ -193,6 +193,8 @@ void main() {
 
       await tester.tap(button);
       await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'my name'));
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.widgetWithText(TextField, 'type delete'),
         'delete',
