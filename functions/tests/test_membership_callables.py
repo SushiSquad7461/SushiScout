@@ -1148,6 +1148,31 @@ class TestDeleteAccount(_MemberManagementCase):
                 self.assertGone()
         self.assertGreater(step, 3)
 
+    def test_a_lock_at_any_step_is_not_a_failure(self):
+        """Firestore stops a write if another call holds the same document."""
+        start = copy.deepcopy(self.db.docs)
+        real_commit = FakeBatch.commit
+        for step in itertools.count(1):
+            self.db.docs.clear()
+            self.db.docs.update(copy.deepcopy(start))
+            self.accounts.add('bob')
+            self.claims['bob'] = {'teamA': 'member', 'teamB': 'member'}
+            left = [step]
+
+            def commit(batch):
+                left[0] -= 1
+                if left[0] == 0:
+                    raise Aborted('Transaction lock timeout.')
+                real_commit(batch)
+            with self.subTest(step=step), patch.object(FakeBatch, 'commit', commit), \
+                    patch('main.time.sleep'):
+                self.assertEqual(self.delete(), {'success': True})
+                self.assertGone()
+                self.assertTrue(self.db.docs[self.MARK].get('done'))
+            if left[0] > 0:
+                break
+        self.assertGreater(step, 5)
+
     def test_a_failure_does_not_lock_the_account(self):
         """The person can also decide to keep the account."""
         for target in ('_set_team_claims', 'fb_auth.delete_user'):

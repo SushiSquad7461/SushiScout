@@ -811,7 +811,7 @@ def _clear_expired_mark(db, uid: str) -> None:
     if snap.exists and _has_expired(snap.to_dict() or {}) and _account_exists(uid):
         try:
             snap.reference.delete(option=db.write_option(last_update_time=snap.update_time))
-        except (FailedPrecondition, NotFound):
+        except (Aborted, FailedPrecondition, NotFound):
             pass  # another call was faster
 
 
@@ -825,7 +825,7 @@ def _mark_account(db, uid: str):
     mark_ref = _account_mark(db, uid)
     mark = {'startedAt': firestore.SERVER_TIMESTAMP}
     try:
-        written = mark_ref.create(mark)
+        written = _retry_on_conflict(lambda: mark_ref.create(mark))
     except AlreadyExists:
         snap = mark_ref.get()
         old = snap.to_dict() or {}
@@ -839,7 +839,7 @@ def _mark_account(db, uid: str):
         try:
             written = mark_ref.update(
                 mark, option=db.write_option(last_update_time=snap.update_time))
-        except (FailedPrecondition, NotFound):
+        except (Aborted, FailedPrecondition, NotFound):
             raise busy  # another call was faster
     return db.write_option(last_update_time=written.update_time)
 
@@ -1013,20 +1013,22 @@ def delete_account(req: https_fn.CallableRequest) -> dict:
             for team_id, left_at in _teams_left(db, uid).items():
                 _retry_on_conflict(
                     lambda: _remove_names_from_reports(db, team_id, names, left_at))
-        db.collection('users').document(uid).delete()
+        _retry_on_conflict(lambda: db.collection('users').document(uid).delete())
         _delete_auth_account(uid)
     except Exception:
         # Without the mark, an old token could bring back an account that is gone.
         if _account_exists(uid):
             try:
-                _account_mark(db, uid).delete(option=this_mark)
+                _retry_transient(
+                    lambda: _account_mark(db, uid).delete(option=this_mark), attempts=3)
             except GoogleAPIError as e:
                 # The person can call again after the mark expires.
                 logger.warn(f"Could not take back the mark of an account: {type(e).__name__}")
         raise
 
     try:
-        _account_mark(db, uid).update({'done': True}, option=this_mark)
+        _retry_transient(
+            lambda: _account_mark(db, uid).update({'done': True}, option=this_mark), attempts=3)
     except GoogleAPIError as e:
         # The account is gone, and the mark stays. Only a second call is slower.
         logger.warn(f"Could not finish the mark of an account: {type(e).__name__}")
