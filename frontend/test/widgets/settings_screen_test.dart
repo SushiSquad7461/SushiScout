@@ -149,6 +149,7 @@ void main() {
         find.widgetWithText(TextButton, 'delete account').hitTestable(),
         findsOneWidget,
       );
+      expect(find.text('privacy policy').hitTestable(), findsOneWidget);
     });
   }
 

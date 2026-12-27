@@ -9,6 +9,7 @@ import '../../theme/app_theme.dart';
 import '../../theme/team_brand.dart';
 import '../../widgets/brand_mascot.dart';
 import '../../widgets/color_bar.dart';
+import '../../widgets/privacy_policy_link.dart';
 
 /// Login screen — rebranded only.
 ///
@@ -321,7 +322,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 textAlign: TextAlign.center,
                               ),
 
-                              const SizedBox(height: AppTheme.spacingLg),
+                              const SizedBox(height: AppTheme.spacingSm),
+                              PrivacyPolicyLink(color: brand.neutralOnInk),
+                              const SizedBox(height: AppTheme.spacingSm),
                             ],
                           ),
                         ),

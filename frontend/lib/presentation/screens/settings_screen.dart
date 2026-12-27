@@ -10,6 +10,7 @@ import '../theme/app_theme.dart';
 import '../theme/team_brand.dart';
 import '../widgets/color_bar.dart';
 import '../widgets/delete_account_button.dart';
+import '../widgets/privacy_policy_link.dart';
 import '../widgets/team_settings_section.dart';
 
 /// Settings — the same screen's worth of content that used to live in
@@ -431,6 +432,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               BrandSectionLabel(brand: brand, text: "account"),
               const SizedBox(height: AppTheme.spacingSm),
               const DeleteAccountButton(),
+              const PrivacyPolicyLink(),
 
               const SizedBox(height: AppTheme.spacingLg),
             ],

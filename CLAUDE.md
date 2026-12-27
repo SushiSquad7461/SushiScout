@@ -478,6 +478,10 @@ or fewer.
     with its text.
   - Put `@monitoring.monitored` below the Firebase decorator on each new
     function. `tests/test_monitoring.py` fails without it.
+- **The privacy policy is at `sushisquad.org/scout/privacy`**, in the repository
+  `SushiSquad7461/sushisquad.org`. `PrivacyPolicyLink` and Google Play use this
+  address. If the app stores or sends new data, or uses a new service, change the
+  policy first.
 - **Only a compatible app version can sync.** `syncVersion` in
   `lib/core/sync_version.dart` is not the app version. 1.0.0 is sync
   version 1, 1.2.0 is 2, and older apps have none. Do not remove these parts:
@@ -636,7 +640,7 @@ or fewer.
 ## Testing
 
 - Run `flutter test` from `frontend/` to run the full Dart suite
-  (currently 972 tests). The repository tests use `fake_cloud_firestore`.
+  (currently 975 tests). The repository tests use `fake_cloud_firestore`.
 - `flutter test` skips `test/core/web_error_text_web_test.dart`, because it
   needs a browser. CI runs it. To run it yourself, use this command from
   `frontend/`: `dart run test:test -p chrome
