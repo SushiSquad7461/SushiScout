@@ -117,7 +117,6 @@ class AuthNotifier extends Notifier<AuthState> {
           userId: firebaseUser?.uid,
           userEmail: firebaseUser?.email,
           displayName: firebaseUser?.displayName,
-          photoUrl: firebaseUser?.photoURL,
         );
         return;
       }
@@ -135,7 +134,6 @@ class AuthNotifier extends Notifier<AuthState> {
           userId: profile.id,
           userEmail: profile.email,
           displayName: profile.displayName,
-          photoUrl: profile.photoUrl,
           teamMemberships: profile.teamMemberships,
         );
         return;
@@ -149,7 +147,6 @@ class AuthNotifier extends Notifier<AuthState> {
         userId: profile.id,
         userEmail: profile.email,
         displayName: profile.displayName,
-        photoUrl: profile.photoUrl,
         currentTeamId: teamId,
         teamMemberships: profile.teamMemberships,
         isMasterTeamMember: team?.isMasterTeam ?? false,
@@ -313,7 +310,6 @@ class AuthNotifier extends Notifier<AuthState> {
         userId: state.userId,
         userEmail: state.userEmail,
         displayName: state.displayName,
-        photoUrl: state.photoUrl,
         teamMemberships: state.teamMemberships,
       );
     } catch (e) {
@@ -323,7 +319,6 @@ class AuthNotifier extends Notifier<AuthState> {
         userId: state.userId,
         userEmail: state.userEmail,
         displayName: state.displayName,
-        photoUrl: state.photoUrl,
         teamMemberships: state.teamMemberships,
       );
     }
@@ -359,7 +354,6 @@ class AuthNotifier extends Notifier<AuthState> {
         userId: state.userId,
         userEmail: state.userEmail,
         displayName: state.displayName,
-        photoUrl: state.photoUrl,
         teamMemberships: state.teamMemberships,
       );
     } catch (e) {
@@ -369,7 +363,6 @@ class AuthNotifier extends Notifier<AuthState> {
         userId: state.userId,
         userEmail: state.userEmail,
         displayName: state.displayName,
-        photoUrl: state.photoUrl,
         teamMemberships: state.teamMemberships,
       );
     }

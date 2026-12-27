@@ -77,7 +77,6 @@ class AuthService {
       await userRef.set({
         'email': user.email ?? '',
         'displayName': user.displayName,
-        'photoURL': user.photoURL,
         'teamMemberships': {},
         'createdAt': Timestamp.fromDate(DateTime.now()),
         'lastLoginAt': Timestamp.fromDate(DateTime.now()),
@@ -85,6 +84,8 @@ class AuthService {
     } else {
       await userRef.update({
         'lastLoginAt': Timestamp.fromDate(DateTime.now()),
+        // Version 1.2.0 and older stored this link, and nothing showed it.
+        'photoURL': FieldValue.delete(),
       });
     }
   }

@@ -15,7 +15,6 @@ void main() {
       final p = await read({
         'email': 'a@b.com',
         'displayName': 'Alice',
-        'photoURL': 'https://example.org/a.png',
         'currentTeamId': 't1',
         'teamMemberships': {'t1': 'admin', 't2': 'member'},
         'createdAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
@@ -25,7 +24,6 @@ void main() {
       expect(p.id, 'user-1');
       expect(p.email, 'a@b.com');
       expect(p.displayName, 'Alice');
-      expect(p.photoUrl, 'https://example.org/a.png');
       expect(p.currentTeamId, 't1');
       expect(p.teamMemberships, {'t1': 'admin', 't2': 'member'});
       expect(p.createdAt, DateTime(2026, 1, 1));

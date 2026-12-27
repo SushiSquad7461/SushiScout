@@ -12,7 +12,6 @@ class AuthState {
   final String? userId;
   final String? userEmail;
   final String? displayName;
-  final String? photoUrl;
   final String? currentTeamId;
   final Map<String, String> teamMemberships;
   final bool isMasterTeamMember;
@@ -23,7 +22,6 @@ class AuthState {
     this.userId,
     this.userEmail,
     this.displayName,
-    this.photoUrl,
     this.currentTeamId,
     this.teamMemberships = const {},
     this.isMasterTeamMember = false,
@@ -43,7 +41,6 @@ class AuthState {
     Object? userId = _unset,
     Object? userEmail = _unset,
     Object? displayName = _unset,
-    Object? photoUrl = _unset,
     Object? currentTeamId = _unset,
     Map<String, String>? teamMemberships,
     bool? isMasterTeamMember,
@@ -57,8 +54,6 @@ class AuthState {
       displayName: identical(displayName, _unset)
           ? this.displayName
           : displayName as String?,
-      photoUrl:
-          identical(photoUrl, _unset) ? this.photoUrl : photoUrl as String?,
       currentTeamId: identical(currentTeamId, _unset)
           ? this.currentTeamId
           : currentTeamId as String?,

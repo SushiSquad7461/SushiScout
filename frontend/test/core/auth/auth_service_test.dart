@@ -204,6 +204,25 @@ void main() {
       await expectLater(signIn(), throwsA(isA<AuthExceptionNetworkError>()));
     });
 
+    // Nothing shows the picture, so the app does not store its link. A sign-in
+    // removes the link that version 1.2.0 or older stored.
+    for (final stored in [null, 'https://example.org/old.png']) {
+      test('does not store the picture link, stored before: $stored', () async {
+        when(user.photoURL).thenReturn('https://example.org/a.png');
+        firebaseAnswers(() async => credential);
+        if (stored != null) {
+          await firestore.doc('users/alice').set({
+            'email': 'alice@example.com',
+            'photoURL': stored,
+          });
+        }
+        await signIn();
+        final data = (await userDocument())!;
+        expect(data['email'], 'alice@example.com');
+        expect(data.containsKey('photoURL'), isFalse);
+      });
+    }
+
     // The rules refuse a new user document with any membership in it.
     test('the first sign-in creates a user document with no teams', () async {
       firebaseAnswers(() async => credential);
