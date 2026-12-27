@@ -488,6 +488,12 @@ or fewer.
     of the run, so one approval is enough. Their first step, `wait_for_builds`,
     stops the job if a test or a build did not succeed. Keep it first.
   - Put a new test or build job in the `NEEDED` list of that step.
+- **Google Play gets an app bundle, and GitHub gets an APK.** The `sign` job signs
+  both with the same key. `publish` must not add the bundle to the release,
+  because a phone cannot install it.
+- **The Android and Windows icons show Nori.** Run `dart run flutter_launcher_icons`
+  after a change in `assets/icon/`. Keep the art of `app_icon_foreground.png` in the
+  middle, because Android cuts the icon into a circle.
 - **The Windows certificate is self-signed.** Its name is "Sushi Squad 7461".
   No computer trusts it, so Windows still shows a warning for the app. The user
   plans MSIX and the Microsoft Store for 2.0.0.

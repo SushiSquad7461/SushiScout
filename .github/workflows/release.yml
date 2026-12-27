@@ -3,8 +3,8 @@ name: release
 # Builds, signs, and deploys the apps. Start it by hand: Actions > release > Run
 # workflow. A push does not start it.
 # - "all apps" signs the Android and Windows apps, drafts a GitHub release, and
-#   deploys the web app. A pre-release tag, such as v1.3.0-rc.1, does not deploy
-#   the web app.
+#   deploys the web app. It also makes the app bundle for Google Play. A
+#   pre-release tag, such as v1.3.0-rc.1, does not deploy the web app.
 # - "web app only" deploys the web app.
 #
 # One approval is enough, and a person can give it as soon as the run starts. The
@@ -129,7 +129,8 @@ jobs:
             echo "::warning::SENTRY_DSN is empty. These apps do not report crashes."
           fi
       - run: flutter pub get
-      - name: Build an unsigned APK
+      # GitHub gets the APK. Google Play accepts only an app bundle (AAB).
+      - name: Build an unsigned APK and an unsigned app bundle
         env:
           SENTRY_DSN: ${{ vars.SENTRY_DSN }}
           SUSHISCOUT_UNSIGNED_RELEASE: 'true'
@@ -137,10 +138,13 @@ jobs:
         # 429. Only then, wait and try again. Gradle keeps what it has.
         run: |
           log="$RUNNER_TEMP/build.log"
-          for wait in 60 180 0; do
-            if flutter build apk --release \
+          build() {
+            flutter build "$1" --release \
               --dart-define=SENTRY_DSN="$SENTRY_DSN" \
-              --dart-define=SENTRY_ENVIRONMENT="$SENTRY_ENVIRONMENT" 2>&1 | tee "$log"; then
+              --dart-define=SENTRY_ENVIRONMENT="$SENTRY_ENVIRONMENT" 2>&1 | tee "$log"
+          }
+          for wait in 60 180 0; do
+            if build apk && build appbundle; then
               exit 0
             fi
             if [ "$wait" = 0 ] || ! grep -qE "Could not (GET|HEAD|download)|status code (429|5[0-9][0-9])" "$log"; then
@@ -152,7 +156,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-unsigned
-          path: frontend/build/app/outputs/flutter-apk/app-release.apk
+          path: |
+            frontend/build/app/outputs/flutter-apk/app-release.apk
+            frontend/build/app/outputs/bundle/release/app-release.aab
           retention-days: 30
           overwrite: true
           if-no-files-found: error
@@ -302,7 +308,7 @@ jobs:
         with:
           name: android-unsigned
           path: unsigned
-      - name: Sign the APK
+      - name: Sign the APK and the app bundle
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -321,7 +327,7 @@ jobs:
           keystore="$RUNNER_TEMP/release.keystore"
           trap 'rm -f "$keystore"' EXIT
           (umask 077 && printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore")
-          "$tools/zipalign" -P 16 -f 4 unsigned/app-release.apk aligned.apk
+          "$tools/zipalign" -P 16 -f 4 unsigned/flutter-apk/app-release.apk aligned.apk
           "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" \
             --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD \
             --out app-release.apk aligned.apk
@@ -330,11 +336,34 @@ jobs:
             echo "::error::This is not the release key of the apps that people have."
             exit 1
           fi
+
+          # apksigner cannot sign an app bundle. Google Play knows this key as the
+          # upload key.
+          jarsigner -keystore "$keystore" -storepass:env KEYSTORE_PASSWORD \
+            -keypass:env KEY_PASSWORD -sigalg SHA256withRSA -digestalg SHA-256 \
+            -signedjar app-release.aab unsigned/bundle/release/app-release.aab "$KEY_ALIAS"
+          verified="$(jarsigner -verify app-release.aab)"
+          grep -qx 'jar verified.' <<< "$verified"
+          certificate="$(keytool -printcert -jarfile app-release.aab |
+            sed -n 's/^.*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f' | sort -u)"
+          if [ "$certificate" != "$CERTIFICATE_SHA256" ]; then
+            echo "::error::The app bundle does not have the release key."
+            exit 1
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-signed
           path: app-release.apk
           retention-days: 7
+          overwrite: true
+          if-no-files-found: error
+      # `publish` does not add this file to the GitHub release, because a phone
+      # cannot install it. A person uploads it in the Play Console.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: google-play-bundle
+          path: app-release.aab
+          retention-days: 30
           overwrite: true
           if-no-files-found: error
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
