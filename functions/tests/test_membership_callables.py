@@ -4,6 +4,7 @@ import copy
 import itertools
 import json
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, patch
 
 with patch('firebase_admin.initialize_app'):
@@ -953,13 +954,17 @@ class TestDeleteAccount(_MemberManagementCase):
         self.db.docs['teams/teamB/members/erin'] = {'role': 'admin'}
         self.db.docs['matches/teamA_evt_qm1_1'] = {'teamId': 'teamA', 'scouterName': 'Bob'}
         self.accounts = {'alice', 'dana', 'bob', 'erin'}
-        patcher = patch('main.fb_auth.delete_user', side_effect=self.delete_user)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for name in ('delete_user', 'get_user'):
+            patcher = patch(f'main.fb_auth.{name}', side_effect=getattr(self, name))
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
-    def delete_user(self, uid):
+    def get_user(self, uid):
         if uid not in self.accounts:
             raise main.fb_auth.UserNotFoundError('gone')
+
+    def delete_user(self, uid):
+        self.get_user(uid)
         self.accounts.remove(uid)
 
     def delete(self, uid='bob', **data):
@@ -1162,10 +1167,63 @@ class TestDeleteAccount(_MemberManagementCase):
         self.assertEqual(self.delete(), {'success': True})
         self.assertGone()
 
+    def assertBusy(self):
+        self.assertDenied(https_fn.FunctionsErrorCode.ABORTED, 'delete_account', 'bob', {})
+
     def test_a_double_tap_counts_once(self):
-        with self.during('_user_without_team', self.delete):
+        with self.during('_user_without_team', self.assertBusy):
             self.delete()
         self.assertGone()
+
+    def test_a_second_call_does_not_open_the_account_for_the_first(self):
+        """The mark of the first call must stay, or a transfer could commit."""
+        def second_call_then_transfer():
+            self.assertBusy()
+            self.assertIn(self.MARK, self.db.docs)
+            with self.assertRaises(https_fn.HttpsError):
+                self.call('transfer_team_ownership', 'alice',
+                          {'teamId': 'teamA', 'userId': 'bob'})
+        with self.during('_owned_teams', second_call_then_transfer):
+            self.delete()
+        self.assertGone()
+        self.assertEqual(self.db.docs['teams/teamA']['ownerId'], 'alice')
+
+    def test_a_call_after_the_delete_changes_nothing(self):
+        self.delete()
+        before = copy.deepcopy(self.db.docs)
+        with patch('main._owned_teams', side_effect=RuntimeError('down')):
+            self.assertEqual(self.delete(), {'success': True})
+        self.assertEqual(self.db.docs, before)
+
+    def test_a_call_that_crashed_blocks_the_next_one_for_ten_minutes(self):
+        now = datetime.now(timezone.utc)
+        self.db.docs[self.MARK] = {'startedAt': now - timedelta(minutes=9)}
+        self.assertBusy()
+        self.assertIn('bob', self.accounts)
+        self.db.docs[self.MARK] = {'startedAt': now - timedelta(minutes=11)}
+        self.delete()
+        self.assertGone()
+
+    def test_the_function_stops_before_its_mark_expires(self):
+        endpoint = main.delete_account.__firebase_endpoint__
+        self.assertLess(timedelta(seconds=endpoint.timeoutSeconds), main._MARK_EXPIRES)
+
+    def test_a_lost_answer_from_auth_is_not_a_failure(self):
+        """Auth deleted the account, so the mark must stay."""
+        def lose_the_answer(uid):
+            self.delete_user(uid)
+            raise RuntimeError('no answer')
+        with patch('main.fb_auth.delete_user', side_effect=lose_the_answer):
+            self.assertEqual(self.delete(), {'success': True})
+        self.assertGone()
+        self.assertIn(self.MARK, self.db.docs)
+
+    def test_the_mark_stays_if_nobody_knows_that_the_account_exists(self):
+        with patch('main.fb_auth.delete_user', side_effect=RuntimeError('down')), \
+                patch('main.fb_auth.get_user', side_effect=RuntimeError('down')):
+            with self.assertRaises(RuntimeError):
+                self.delete()
+        self.assertIn(self.MARK, self.db.docs)
 
     def test_an_old_token_cannot_bring_anything_back(self):
         self.delete()

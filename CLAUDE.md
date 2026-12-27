@@ -103,7 +103,8 @@ match list and the connection-status widgets share this subscription.
 - `sheet_leases` — server-only locks for the Sheets export. No rule names
   this collection, so clients cannot read it or write it.
 - `deletedAccounts/{uid}` — server-only marks of `delete_account`. Each one holds
-  only a time. Do not delete a mark in the first hour after the account is gone.
+  only a time and `done`. Do not delete a mark in the first hour after the account
+  is gone.
 
 ### Games
 
@@ -277,8 +278,14 @@ these rules:
      name again. `on_match_written` then changes the rows in the sheet.
   5. It deletes the profile, and deletes the Auth account last.
 
-  If a step fails, it takes the mark back, and the person can try again or keep
-  the account. The reports stay with the team, and "Deleted scout" replaces the
+  Only one call at a time can hold the mark, and only that call can take it back.
+  A second call fails with `ABORTED`. If a call could replace the mark of another
+  call, a transfer could commit during the delete, and the team would lose its
+  owner. A mark without `done` expires after 10 minutes, for a call that crashed.
+  Keep this longer than the timeout of the function.
+
+  If a step fails and the account still exists, the call takes the mark back, and
+  the person can try again or keep the account. The reports stay with the team, and "Deleted scout" replaces the
   name. A report holds no uid, only the name that the scout typed. So the function
   looks for the name and the email address of the account, and for the scouter
   name that the app has stored. Capital letters and spaces do not matter. Two
@@ -625,7 +632,7 @@ or fewer.
   `frontend/`: `dart run test:test -p chrome
   test/core/web_error_text_web_test.dart`.
 - Run `./venv/bin/python -m pytest tests/` from `functions/` to run the
-  Python suite (currently 368 tests). Thirty-two of these tests need the
+  Python suite (currently 375 tests). Thirty-three of these tests need the
   Firestore emulator, and pytest skips them without it. They make calls
   overlap, which the in-memory fakes cannot do. CI runs them in the
   `firestore-rules-test` job. After you change a membership callable or the

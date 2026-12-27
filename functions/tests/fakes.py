@@ -72,20 +72,20 @@ class FakeDocument:
         return found
 
     def _write(self, kind, *args, **kwargs):
-        batch = self.db.batch()
-        getattr(batch, kind)(self, *args, **kwargs)
-        batch.commit()
-
-    def create(self, data):
-        self._write('create', data)
-
-    def set(self, data, merge=False):
         with self.db.lock:
-            self._write('set', data, merge=merge)
+            batch = self.db.batch()
+            getattr(batch, kind)(self, *args, **kwargs)
+            batch.commit()
             return SimpleNamespace(update_time=self.db.update_time(self.path))
 
+    def create(self, data):
+        return self._write('create', data)
+
+    def set(self, data, merge=False):
+        return self._write('set', data, merge=merge)
+
     def update(self, data, option=None):
-        self._write('update', data, option=option)
+        return self._write('update', data, option=option)
 
     def delete(self, option=None):
         self._write('delete', option=option)

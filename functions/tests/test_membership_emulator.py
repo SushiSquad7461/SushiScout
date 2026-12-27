@@ -225,9 +225,28 @@ class TestMembershipOnEmulator(unittest.TestCase):
 
     def test_a_double_tap_on_delete_account_counts_once(self):
         self.seed(alice='admin', bob='member')
-        self.assertEqual(self.at_once(*[('delete_account', 'bob', {})] * 4), ['ok'] * 4)
+        results = self.at_once(*[('delete_account', 'bob', {})] * 4)
+        self.assertIn('ok', results)
+        self.assertLessEqual(set(results), {'ok', Code.ABORTED})
         self.assertAccountIsGone(self.uid('bob'))
+        self.assertEqual(len(self.deleted_accounts), 1)
         self.assertCountIsRight(1)
+
+    def test_a_second_delete_never_helps_a_transfer(self):
+        """The second call must not take away the mark of the first one."""
+        for _ in range(15):
+            self.new_team()
+            self.seed(alice='admin', bob='admin')
+            results = self.at_once(
+                ('delete_account', 'bob', {}), ('delete_account', 'bob', {}),
+                ('transfer_team_ownership', 'alice', self.about('bob')))
+            owner = self.team.get().get('ownerId')
+            if self.uid('bob') in self.deleted_accounts:
+                self.assertAccountIsGone(self.uid('bob'))
+                self.assertEqual(owner, self.uid('alice'), results)
+            else:
+                self.assertEqual(owner, self.uid('bob'), results)
+            self.assertOwnerIsAnAdmin()
 
     def test_the_name_goes_while_the_team_works(self):
         """Other people delete and edit reports at the same moment."""

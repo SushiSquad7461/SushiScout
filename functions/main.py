@@ -7,6 +7,7 @@ import re
 import secrets
 import ssl
 import time
+from datetime import datetime, timedelta, timezone
 from firebase_functions import https_fn, firestore_fn, logger, options
 from firebase_admin import initialize_app, firestore, auth as fb_auth
 from google.api_core.exceptions import (
@@ -536,7 +537,7 @@ def _account_mark(db, uid: str):
 
     It outlives the account, because a token stays valid for up to an hour. The
     rules read it too, so that an old token cannot create the profile again. It
-    holds a time only. Firebase never gives the same uid to another person."""
+    holds a time and `done` only. Firebase never gives the same uid to another person."""
     return db.collection('deletedAccounts').document(uid)
 
 
@@ -790,11 +791,60 @@ def leave_team(req: https_fn.CallableRequest) -> dict:
     return {'success': True, 'currentTeamId': current_team_id}
 
 
+# delete_account stops after 9 minutes. An older mark is from a call that crashed.
+_MARK_EXPIRES = timedelta(minutes=10)
+
+
 def _mark_account(db, uid: str):
     """Stop each create, join, and transfer for this person. Returns the option
-    that takes back this mark, and not the mark of a later call."""
-    written = _account_mark(db, uid).set({'startedAt': firestore.SERVER_TIMESTAMP})
+    that changes this mark, or None if the account is already gone.
+
+    Only one call at a time can hold the mark. If a second call could replace it
+    and then fail, it would take the mark away while the first call still runs.
+    Somebody could then make this person the owner of a team."""
+    mark_ref = _account_mark(db, uid)
+    mark = {'startedAt': firestore.SERVER_TIMESTAMP}
+    try:
+        written = mark_ref.create(mark)
+    except AlreadyExists:
+        snap = mark_ref.get()
+        old = snap.to_dict() or {}
+        if old.get('done'):
+            return None
+        busy = https_fn.HttpsError(
+            https_fn.FunctionsErrorCode.ABORTED,
+            "Your account is already being deleted. Try again in 10 minutes.")
+        started = old.get('startedAt')
+        if not started or datetime.now(timezone.utc) - started < _MARK_EXPIRES:
+            raise busy
+        try:
+            written = mark_ref.update(
+                mark, option=db.write_option(last_update_time=snap.update_time))
+        except (FailedPrecondition, NotFound):
+            raise busy  # another call was faster
     return db.write_option(last_update_time=written.update_time)
+
+
+def _delete_auth_account(uid: str) -> None:
+    try:
+        fb_auth.delete_user(uid)
+    except fb_auth.UserNotFoundError:
+        pass
+    except Exception:
+        # The answer can get lost after Auth deleted the account.
+        if _account_exists(uid) is not False:
+            raise
+
+
+def _account_exists(uid: str) -> bool | None:
+    """None if Auth does not answer."""
+    try:
+        fb_auth.get_user(uid)
+        return True
+    except fb_auth.UserNotFoundError:
+        return False
+    except Exception:  # noqa: BLE001 — each other error means that we do not know
+        return None
 
 
 def _owned_teams(db, uid: str) -> list:
@@ -901,6 +951,8 @@ def delete_account(req: https_fn.CallableRequest) -> dict:
         token.get('email'), (req.data or {}).get('scouterName'))} - {''}
 
     this_mark = _mark_account(db, uid)
+    if this_mark is None:
+        return {'success': True}  # the answer to an earlier call got lost
     try:
         _require_no_owned_team(db, uid)
         # Both lists, in case an old bug left a team in only one of them.
@@ -914,19 +966,22 @@ def delete_account(req: https_fn.CallableRequest) -> dict:
                 _retry_on_conflict(
                     lambda: _remove_names_from_reports(db, team_id, names, left_at))
         db.collection('users').document(uid).delete()
-        try:
-            fb_auth.delete_user(uid)
-        except fb_auth.UserNotFoundError:
-            pass  # a double tap, or a second call after a lost answer
+        _delete_auth_account(uid)
     except Exception:
-        try:
-            _account_mark(db, uid).delete(option=this_mark)
-        except GoogleAPIError as e:
-            # Another call made a new mark, or Firestore is down. The person can
-            # still call again, and that call deletes the account.
-            logger.warn(f"Could not take back the mark of an account: {type(e).__name__}")
+        # Without the mark, an old token could bring back an account that is gone.
+        if _account_exists(uid):
+            try:
+                _account_mark(db, uid).delete(option=this_mark)
+            except GoogleAPIError as e:
+                # The person can call again after the mark expires.
+                logger.warn(f"Could not take back the mark of an account: {type(e).__name__}")
         raise
 
+    try:
+        _account_mark(db, uid).update({'done': True}, option=this_mark)
+    except GoogleAPIError as e:
+        # The account is gone, and the mark stays. Only a second call is slower.
+        logger.warn(f"Could not finish the mark of an account: {type(e).__name__}")
     logger.info("An account was deleted by its owner")
     return {'success': True}
 
