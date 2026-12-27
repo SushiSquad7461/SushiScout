@@ -114,6 +114,9 @@ sentry:
 flutter_launcher_icons:
   image_path: "assets/icon/app_icon.png"
   android: true
+  # Android cuts the icon into a circle or another shape. The background fills it.
+  adaptive_icon_background: "#81f4e1"
+  adaptive_icon_foreground: "assets/icon/app_icon_foreground.png"
   ios: true
   macos:
     generate: true
@@ -121,11 +124,9 @@ flutter_launcher_icons:
   windows:
     generate: true
     image_path: "assets/icon/app_icon.png"
+  # The web icons show another mascot. See "icon files" in CLAUDE.md.
   web:
-    generate: true
-    image_path: "assets/icon/app_icon.png"
-    background_color: "#81f4e1"
-    theme_color: "#81f4e1"
+    generate: false
 
   # To add custom fonts to your application, add a fonts section here,
   # in this "flutter" section. Each entry in this list should have a
