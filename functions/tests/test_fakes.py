@@ -8,7 +8,7 @@ import time
 import unittest
 import uuid
 
-from google.api_core.exceptions import AlreadyExists, FailedPrecondition, NotFound
+from google.api_core.exceptions import AlreadyExists, FailedPrecondition, InvalidArgument, NotFound
 from google.cloud.firestore import DELETE_FIELD, SERVER_TIMESTAMP, Increment
 
 from tests.fakes import FakeFirestore
@@ -155,6 +155,11 @@ class FirestoreContract:
         self.assertEqual(self.ref.get().create_time, created)
         self.assertLess(created, other.get().to_dict()['at'])
         self.assertIsNone(self.docs.document('none').get().create_time)
+
+    def test_a_document_id_has_a_limit(self):
+        self.docs.document('x' * 1500).set({'n': 1})
+        with self.assertRaises(InvalidArgument):
+            self.docs.document('x' * 1501).set({'n': 1})
 
     def test_queries(self):
         for doc_id, team in (('a', 't1'), ('b', 't2'), ('c', 't1')):

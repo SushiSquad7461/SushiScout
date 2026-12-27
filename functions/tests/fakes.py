@@ -16,7 +16,8 @@ import threading
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
-from google.api_core.exceptions import Aborted, AlreadyExists, FailedPrecondition, NotFound
+from google.api_core.exceptions import (
+    Aborted, AlreadyExists, FailedPrecondition, InvalidArgument, NotFound)
 from google.cloud.firestore import DELETE_FIELD, SERVER_TIMESTAMP, Increment
 from googleapiclient.errors import HttpError
 
@@ -153,6 +154,8 @@ class FakeBatch:
             raise ValueError('Cannot apply DELETE_FIELD in a set request without merge')
 
         def write(docs):
+            if len(ref.id.encode()) > 1500:
+                raise InvalidArgument('The document id is too long')
             docs[ref.path] = self._merged(docs.get(ref.path, {}) if merge else {}, data)
         self.writes.append(write)
 

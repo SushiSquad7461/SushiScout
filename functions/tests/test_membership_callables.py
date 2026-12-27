@@ -1248,6 +1248,20 @@ class TestDeleteAccount(_MemberManagementCase):
         self.assertEqual(set(self.db.docs['sheet_leases/BOOK_e2']['pending']), {'r3'})
         self.assertEqual(self.nameOn('trash'), 'Deleted scout')
 
+    def test_a_bad_event_id_cannot_stop_the_delete(self):
+        """Each member of the team can write one. Firestore refuses a document id
+        over 1500 bytes, and the list of a tab has the event in its id."""
+        self.db.docs['teamSettings/teamA'] = {'googleSheetId': 'BOOK'}
+        self.names(('good', 'teamA', 'Bob'), ('long', 'teamA', 'Bob'), ('number', 'teamA', 'Bob'))
+        for report_id, event in (('good', 'teamA_e1'), ('long', 'teamA_' + 'x' * 2000),
+                                 ('number', 5)):
+            self.db.docs[f'matches/{report_id}']['eventId'] = event
+        self.delete()
+        self.assertGone()
+        for report_id in ('good', 'long', 'number'):
+            self.assertEqual(self.nameOn(report_id), 'Deleted scout')
+        self.assertEqual(self.db.ids('sheet_leases'), ['BOOK_e1'])
+
     def test_the_function_stops_before_its_mark_expires(self):
         endpoint = main.delete_account.__firebase_endpoint__
         self.assertLess(timedelta(seconds=endpoint.timeoutSeconds), main._MARK_EXPIRES)

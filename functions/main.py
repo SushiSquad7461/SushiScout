@@ -917,28 +917,45 @@ def _remove_names_from_reports(db, team_id: str, names: set, left_at) -> None:
     Only on the reports from before `left_at`. The person could edit those as a
     member. With the later ones too, somebody who left could still take the name
     of a teammate off the new reports. `create_time` comes from the server."""
-    from services.sheet_lease import TabLease
-
     reports = (db.collection('matches').where('teamId', '==', team_id)
                .select(['scouterName', 'eventId', 'isDeleted']).get())
     found = [doc for doc in reports
              if doc.create_time <= left_at
              and _comparable_name((doc.to_dict() or {}).get('scouterName')) in names]
-    sheet_id = _get_team_sheet_id(team_id) if found else ''
     for start in range(0, len(found), 200):
-        batch, rows = db.batch(), {}
-        for doc in found[start:start + 200]:
+        part = found[start:start + 200]
+        batch = db.batch()
+        for doc in part:
             batch.update(doc.reference, {'scouterName': _DELETED_SCOUT})
-            report = doc.to_dict()
-            if report.get('eventId') and not report.get('isDeleted'):
-                rows.setdefault(report['eventId'], []).append(doc.id)
-        # Hundreds of exports start at the same moment, and some can get lost.
-        # With this list, one of them is enough to change all the rows.
-        if sheet_id:
-            for event_id, report_ids in rows.items():
-                TabLease(db, sheet_id, _event_tab_name(event_id, team_id)).mark_in(
-                    batch, report_ids)
         batch.commit()
+        _list_for_export(db, team_id, part)
+
+
+def _list_for_export(db, team_id: str, reports) -> None:
+    """Put reports that changed on the lists of their sheet tabs.
+
+    Hundreds of exports start at the same moment, and some can get lost. With
+    the list, one of them is enough to change all the rows. This is only a help,
+    so it never fails: a member of the team can write an event id that Firestore
+    refuses here, and that must not keep another person from leaving."""
+    from services.sheet_lease import TabLease
+
+    rows = {}
+    for doc in reports:
+        report = doc.to_dict()
+        event_id = report.get('eventId')
+        if event_id and isinstance(event_id, str) and not report.get('isDeleted'):
+            rows.setdefault(event_id, []).append(doc.id)
+    try:
+        sheet_id = _get_team_sheet_id(team_id) if rows else ''
+    except Exception as e:  # noqa: BLE001 — see above
+        logger.warn(f"Could not read the sheet of team {team_id}: {type(e).__name__}")
+        return
+    for event_id, report_ids in rows.items() if sheet_id else ():
+        try:
+            TabLease(db, sheet_id, _event_tab_name(event_id, team_id)).mark_all(report_ids)
+        except Exception as e:  # noqa: BLE001 — see above
+            logger.warn(f"Could not list reports for the export: {type(e).__name__}")
 
 
 # Most calls take about a second. The rest is for a team with many reports.
