@@ -311,7 +311,14 @@ class FirestoreRepository implements ScoutingRepository {
     // an update leaving the field untouched server-side — stops a slow
     // edit from silently resurrecting a match another scout trashed in the
     // meantime; trashMatch/restoreMatch remain the only writers of isDeleted.
-    final payload = _stamped(prepared.toFirestore()..remove('isDeleted'));
+    //
+    // The form cannot change the scouter name of a stored report. So leave it out
+    // too: delete_account can take the name off while the form is open.
+    final payload = _stamped(
+      prepared.toFirestore()
+        ..remove('isDeleted')
+        ..remove('scouterName'),
+    );
     // An update, not a set with merge. If another device deleted the report for
     // good, the server refuses the update and the scout gets a warning. A set
     // would make a new document without isDeleted, which no list shows.

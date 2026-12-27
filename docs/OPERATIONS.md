@@ -122,13 +122,16 @@ This data stays:
   name and no email address.
 - The user id in the function logs, until Google deletes the logs.
 
-The app cannot find these names. Remove them by hand if the person asks:
+The app cannot find these names. If the person asks, change `scouterName` or
+`comments` of the report in the Firebase console. The app cannot change the scouter
+name of a stored report.
 
 - A name with a different spelling, if it is not the name in the settings of the
   device.
 - A name in the comments of a report.
-- A name on a report that a teammate edited at the time of the delete, or without a
-  network before it. The edit writes the old name again when it arrives.
+- A name on a report that a teammate edited with version 1.2.0 or older, at the time
+  of the delete or without a network before it. The edit writes the old name again
+  when it arrives.
 - A name on the reports of a team that removed the person, or on a report from
   after the person left the team.
 - A name in a sheet that the team disconnected, in the version history of a sheet,
@@ -152,7 +155,8 @@ If a person cannot sign in, they can ask by email. Do these steps by hand:
 3. Remove the person from each team, in the settings of the app.
 4. Delete the account in the Firebase console, under **Authentication**.
 5. Wait for one hour. Then delete the document `users/{uid}`.
-6. Replace the name on the reports with "Deleted scout", in the app.
+6. Set `scouterName` to `Deleted scout` in each report of the person, in the
+   Firebase console. The sheet then changes too.
 
 ## Crash reports
 

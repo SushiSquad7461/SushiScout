@@ -427,6 +427,9 @@ or fewer.
 - **An edit of a report uses `update()`, not `set` with `merge`.** If another
   device deleted the report for good, a merge write makes a new report with
   no `isDeleted`. Neither the match list nor the trash shows that report.
+- **An edit of a report does not send `scouterName`** (`updateMatch`). The form
+  cannot change it, and `delete_account` can take the name off while the form is
+  open.
 - **Do not show `error.toString()` to a person.** Use `userMessageFor`
   (`core/auth/auth_exceptions.dart`) for the server functions and the team
   screens. Use `ErrorMapper.toUserMessage` for all other errors.
@@ -633,7 +636,7 @@ or fewer.
 ## Testing
 
 - Run `flutter test` from `frontend/` to run the full Dart suite
-  (currently 969 tests). The repository tests use `fake_cloud_firestore`.
+  (currently 972 tests). The repository tests use `fake_cloud_firestore`.
 - `flutter test` skips `test/core/web_error_text_web_test.dart`, because it
   needs a browser. CI runs it. To run it yourself, use this command from
   `frontend/`: `dart run test:test -p chrome
