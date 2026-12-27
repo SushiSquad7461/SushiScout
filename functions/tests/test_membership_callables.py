@@ -1204,6 +1204,50 @@ class TestDeleteAccount(_MemberManagementCase):
         self.delete()
         self.assertGone()
 
+    def test_a_crashed_call_does_not_lock_the_person_out(self):
+        """They kept the account, and never delete it again."""
+        calls = (('join_team', 'bob', {'inviteCode': 'OLDCODE1'}),
+                 ('create_team', 'bob', {'name': '99'}),
+                 ('transfer_team_ownership', 'alice', {'teamId': 'teamA', 'userId': 'bob'}))
+        start = copy.deepcopy(self.db.docs)
+        for name, caller, data in calls:
+            for minutes, exists, works in ((11, True, True), (9, True, False), (11, False, False)):
+                with self.subTest(name=name, minutes=minutes, exists=exists):
+                    self.db.docs.clear()
+                    self.db.docs.update(copy.deepcopy(start))
+                    if name == 'join_team':
+                        del self.db.docs['teams/teamA/members/bob']
+                    self.accounts = {'alice', 'bob'} if exists else {'alice'}
+                    self.db.docs[self.MARK] = {
+                        'startedAt': datetime.now(timezone.utc) - timedelta(minutes=minutes)}
+                    if works:
+                        self.call(name, caller, data)
+                        self.assertNotIn(self.MARK, self.db.docs)
+                    else:
+                        with self.assertRaises(https_fn.HttpsError):
+                            self.call(name, caller, data)
+                        self.assertIn(self.MARK, self.db.docs)
+
+    def test_one_export_can_change_every_row(self):
+        """Each changed report starts its own export, and some can get lost. So
+        the commit also puts all the reports on the list of the tab."""
+        self.db.docs['teamSettings/teamA'] = {'googleSheetId': 'BOOK'}
+        self.names(('r1', 'teamA', 'Bob'), ('r2', 'teamA', 'Bob'), ('other', 'teamA', 'Dana'),
+                   ('r3', 'teamA', 'Bob'), ('trash', 'teamA', 'Bob'), ('noSheet', 'teamB', 'Bob'))
+        for report_id, event in (('r1', 'teamA_e1'), ('r2', 'teamA_e1'), ('other', 'teamA_e1'),
+                                 ('r3', 'teamA_e2'), ('trash', 'teamA_e2'),
+                                 ('noSheet', 'teamB_e1')):
+            self.db.docs[f'matches/{report_id}']['eventId'] = event
+        self.db.docs['matches/trash']['isDeleted'] = True
+        self.db.docs['sheet_leases/BOOK_e1'] = {'pending': {'x': 't'}, 'holder': 'h'}
+        self.delete()
+        self.assertEqual(self.db.ids('sheet_leases'), ['BOOK_e1', 'BOOK_e2'])
+        first = self.db.docs['sheet_leases/BOOK_e1']
+        self.assertEqual(set(first['pending']), {'x', 'r1', 'r2'})
+        self.assertEqual((first['pending']['x'], first['holder']), ('t', 'h'))
+        self.assertEqual(set(self.db.docs['sheet_leases/BOOK_e2']['pending']), {'r3'})
+        self.assertEqual(self.nameOn('trash'), 'Deleted scout')
+
     def test_the_function_stops_before_its_mark_expires(self):
         endpoint = main.delete_account.__firebase_endpoint__
         self.assertLess(timedelta(seconds=endpoint.timeoutSeconds), main._MARK_EXPIRES)

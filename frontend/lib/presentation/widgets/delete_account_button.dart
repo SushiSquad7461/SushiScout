@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/auth/auth_exceptions.dart';
+import '../../data/local/preferences.dart';
 import '../../data/repositories/rejected_writes.dart';
 import '../providers/auth_provider.dart';
 import '../theme/app_theme.dart';
@@ -30,6 +31,8 @@ class _DeleteAccountButtonState extends ConsumerState<DeleteAccountButton> {
       ref.read(rejectedWritesProvider).length,
       'delete your account',
     );
+    // A team can share a tablet, so this can be the name of another scout.
+    final name = (ref.read(settingsProvider)[PrefKeys.scouterName] ?? '').trim();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => TypeToConfirmDialog(
@@ -38,6 +41,10 @@ class _DeleteAccountButtonState extends ConsumerState<DeleteAccountButton> {
           ?unsaved,
           'This deletes your account, your name, and your email address, and '
               'takes you out of every team. You cannot undo it.',
+          if (name.isNotEmpty)
+            'It also removes the name "$name" from the reports of your teams. '
+                'If that is not your name, cancel and change it in the '
+                'settings first.',
           'If you own a team, transfer or delete it first.',
           'Your reports stay with your teams, but without your name. Reports '
               'that still wait on your other devices are lost.',

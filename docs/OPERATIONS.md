@@ -132,8 +132,21 @@ The app cannot find these names. Remove them by hand if the person asks:
 - A name in a sheet that the team disconnected, in the version history of a sheet,
   or in an exported file.
 
-Do not delete an account in the Firebase console. The person then stays in the
-member lists, and a team can lose its owner.
+The sheet changes a few minutes after the delete. If a row still shows the name,
+an admin can export the event again in the settings.
+
+Do not delete an account only in the Firebase console. The person then stays in
+the member lists, and a team can lose its owner.
+
+If a person cannot sign in, they can ask by email. Do these steps by hand:
+
+1. Make sure that the request comes from the email address of the account.
+2. If the person owns a team, ask them for a new owner. Set `ownerId` of the team
+   to the uid of an admin.
+3. Remove the person from each team, in the settings of the app.
+4. Delete the account in the Firebase console, under **Authentication**.
+5. Wait for one hour. Then delete the document `users/{uid}`.
+6. Replace the name on the reports with "Deleted scout", in the app.
 
 ## Crash reports
 

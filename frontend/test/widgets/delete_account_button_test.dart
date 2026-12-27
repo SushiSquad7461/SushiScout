@@ -5,9 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/core/auth/auth_exceptions.dart';
 import 'package:frontend/core/auth/auth_state.dart';
+import 'package:frontend/data/local/preferences.dart';
 import 'package:frontend/data/repositories/rejected_writes.dart';
 import 'package:frontend/presentation/providers/auth_provider.dart';
 import 'package:frontend/presentation/widgets/delete_account_button.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeAuth extends AuthNotifier {
   int calls = 0;
@@ -36,10 +38,15 @@ void main() {
   late ProviderContainer container;
 
   /// Opens the button on a page above "home", as the settings are.
-  Future<void> open(WidgetTester tester) async {
+  Future<void> open(WidgetTester tester, {String name = ''}) async {
+    SharedPreferences.setMockInitialValues({PrefKeys.scouterName: name});
+    final prefs = await SharedPreferences.getInstance();
     auth = _FakeAuth();
     container = ProviderContainer(
-      overrides: [authProvider.overrideWith(() => auth)],
+      overrides: [
+        authProvider.overrideWith(() => auth),
+        sharedPreferencesProvider.overrideWithValue(prefs),
+      ],
     );
     addTearDown(container.dispose);
     await tester.pumpWidget(
@@ -86,6 +93,19 @@ void main() {
     expect(find.textContaining('You cannot undo it'), findsOneWidget);
     expect(find.textContaining('stay with your teams'), findsOneWidget);
     expect(find.textContaining('not saved'), findsNothing);
+  });
+
+  // A team can share a tablet, and the name can be of another scout.
+  testWidgets('shows the name of the device that it takes off', (tester) async {
+    await open(tester, name: ' Dana ');
+    await openDialog(tester);
+    expect(find.textContaining('also removes the name "Dana"'), findsOneWidget);
+  });
+
+  testWidgets('says nothing about a name that is not there', (tester) async {
+    await open(tester, name: ' ');
+    await openDialog(tester);
+    expect(find.textContaining('also removes the name'), findsNothing);
   });
 
   testWidgets('does nothing until the word is typed', (tester) async {

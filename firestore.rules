@@ -42,6 +42,16 @@ service cloud.firestore {
       return request.resource.data.get('syncVersion', 0) >= minSyncVersion()
         && request.resource.data.get('syncedAt', null) == request.time;
     }
+
+    // delete_account runs for 9 minutes at most, and a token stays valid for an
+    // hour. After 70 minutes, a valid token shows that the account still exists.
+    // The mark is then from a call that crashed.
+    function wasJustDeleted(userId) {
+      let mark = /databases/$(database)/documents/deletedAccounts/$(userId);
+      return exists(mark)
+        && request.time < get(mark).data.startedAt + duration.value(70, 'm');
+    }
+
     // To raise the minimum, set config/app.minSyncVersion. Keep the default the
     // same as _DEFAULT_MIN_SYNC_VERSION in functions/main.py. Ignore a value that
     // is not a number, as the app does: the comparison would fail, and the rules
@@ -121,11 +131,10 @@ service cloud.firestore {
     match /users/{userId} {
       allow read:   if isSignedIn() && request.auth.uid == userId;
       // delete_account writes the deletedAccounts document. Without this check,
-      // another device could create the profile again, because its old token
-      // stays valid for up to an hour. Clients cannot read or write that
-      // document.
+      // another device could create the profile again with its old token.
+      // Clients cannot read or write that document.
       allow create: if isSignedIn() && request.auth.uid == userId
-                      && !exists(/databases/$(database)/documents/deletedAccounts/$(userId))
+                      && !wasJustDeleted(userId)
                       && (!('teamMemberships' in request.resource.data)
                           || request.resource.data.teamMemberships == {});
       // teamMemberships is the claim source — a client may update its own

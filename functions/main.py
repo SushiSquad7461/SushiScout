@@ -575,6 +575,7 @@ def create_team(req: https_fn.CallableRequest) -> dict:
     uid = req.auth.uid
     db = get_db()
     _require_compatible_app(db, data)
+    _clear_expired_mark(db, uid)
 
     invite_code = _unique_invite_code(db)
 
@@ -619,6 +620,7 @@ def join_team(req: https_fn.CallableRequest) -> dict:
     uid = req.auth.uid
     db = get_db()
     _require_compatible_app(db, req.data)
+    _clear_expired_mark(db, uid)
 
     invalid_code = https_fn.HttpsError(
         https_fn.FunctionsErrorCode.NOT_FOUND, "Invalid invite code")
@@ -795,6 +797,24 @@ def leave_team(req: https_fn.CallableRequest) -> dict:
 _MARK_EXPIRES = timedelta(minutes=10)
 
 
+def _has_expired(mark: dict) -> bool:
+    started = mark.get('startedAt')
+    return bool(started and not mark.get('done')
+                and datetime.now(timezone.utc) - started >= _MARK_EXPIRES)
+
+
+def _clear_expired_mark(db, uid: str) -> None:
+    """Take back the mark of a delete_account call that crashed, if the account
+    still exists. Otherwise a person who keeps the account can never be in a team
+    again. Call this before _require_no_account_mark, which still decides."""
+    snap = _account_mark(db, uid).get()
+    if snap.exists and _has_expired(snap.to_dict() or {}) and _account_exists(uid):
+        try:
+            snap.reference.delete(option=db.write_option(last_update_time=snap.update_time))
+        except (FailedPrecondition, NotFound):
+            pass  # another call was faster
+
+
 def _mark_account(db, uid: str):
     """Stop each create, join, and transfer for this person. Returns the option
     that changes this mark, or None if the account is already gone.
@@ -814,8 +834,7 @@ def _mark_account(db, uid: str):
         busy = https_fn.HttpsError(
             https_fn.FunctionsErrorCode.ABORTED,
             "Your account is already being deleted. Try again in 10 minutes.")
-        started = old.get('startedAt')
-        if not started or datetime.now(timezone.utc) - started < _MARK_EXPIRES:
+        if not _has_expired(old):
             raise busy
         try:
             written = mark_ref.update(
@@ -898,15 +917,27 @@ def _remove_names_from_reports(db, team_id: str, names: set, left_at) -> None:
     Only on the reports from before `left_at`. The person could edit those as a
     member. With the later ones too, somebody who left could still take the name
     of a teammate off the new reports. `create_time` comes from the server."""
+    from services.sheet_lease import TabLease
+
     reports = (db.collection('matches').where('teamId', '==', team_id)
-               .select(['scouterName']).get())
-    found = [doc.reference for doc in reports
+               .select(['scouterName', 'eventId', 'isDeleted']).get())
+    found = [doc for doc in reports
              if doc.create_time <= left_at
              and _comparable_name((doc.to_dict() or {}).get('scouterName')) in names]
-    for start in range(0, len(found), 400):
-        batch = db.batch()
-        for ref in found[start:start + 400]:
-            batch.update(ref, {'scouterName': _DELETED_SCOUT})
+    sheet_id = _get_team_sheet_id(team_id) if found else ''
+    for start in range(0, len(found), 200):
+        batch, rows = db.batch(), {}
+        for doc in found[start:start + 200]:
+            batch.update(doc.reference, {'scouterName': _DELETED_SCOUT})
+            report = doc.to_dict()
+            if report.get('eventId') and not report.get('isDeleted'):
+                rows.setdefault(report['eventId'], []).append(doc.id)
+        # Hundreds of exports start at the same moment, and some can get lost.
+        # With this list, one of them is enough to change all the rows.
+        if sheet_id:
+            for event_id, report_ids in rows.items():
+                TabLease(db, sheet_id, _event_tab_name(event_id, team_id)).mark_in(
+                    batch, report_ids)
         batch.commit()
 
 
@@ -1306,6 +1337,7 @@ def transfer_team_ownership(req: https_fn.CallableRequest) -> dict:
             fb_auth.get_user(user_id)
         except fb_auth.UserNotFoundError:
             raise deleted_account
+        _clear_expired_mark(db, user_id)
         return member_snap
 
     def promote() -> None:

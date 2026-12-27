@@ -275,14 +275,20 @@ these rules:
      and they refuse the reports of an old token.
   4. It clears the claim, and takes the name of the person off the reports
      (`_remove_names_from_reports`). Before step 3, an old token could add the
-     name again. `on_match_written` then changes the rows in the sheet.
+     name again. `on_match_written` then changes the rows in the sheet. The same
+     commit lists the reports in `sheet_leases`, so a lost event loses no row.
   5. It deletes the profile, and deletes the Auth account last.
 
   Only one call at a time can hold the mark, and only that call can take it back.
   A second call fails with `ABORTED`. If a call could replace the mark of another
   call, a transfer could commit during the delete, and the team would lose its
-  owner. A mark without `done` expires after 10 minutes, for a call that crashed.
-  Keep this longer than the timeout of the function.
+  owner.
+
+  A call that crashes leaves its mark. After 10 minutes, a new call can replace
+  it, and `create_team`, `join_team`, and `transfer_team_ownership` delete it if
+  the account still exists (`_clear_expired_mark`). The rules ignore a mark after
+  70 minutes, because no token from before the delete is valid then. Keep both
+  times longer than the timeout of the function.
 
   If a step fails and the account still exists, the call takes the mark back, and
   the person can try again or keep the account. The reports stay with the team, and "Deleted scout" replaces the
@@ -626,13 +632,13 @@ or fewer.
 ## Testing
 
 - Run `flutter test` from `frontend/` to run the full Dart suite
-  (currently 964 tests). The repository tests use `fake_cloud_firestore`.
+  (currently 966 tests). The repository tests use `fake_cloud_firestore`.
 - `flutter test` skips `test/core/web_error_text_web_test.dart`, because it
   needs a browser. CI runs it. To run it yourself, use this command from
   `frontend/`: `dart run test:test -p chrome
   test/core/web_error_text_web_test.dart`.
 - Run `./venv/bin/python -m pytest tests/` from `functions/` to run the
-  Python suite (currently 375 tests). Thirty-three of these tests need the
+  Python suite (currently 377 tests). Thirty-three of these tests need the
   Firestore emulator, and pytest skips them without it. They make calls
   overlap, which the in-memory fakes cannot do. CI runs them in the
   `firestore-rules-test` job. After you change a membership callable or the
@@ -642,7 +648,7 @@ or fewer.
   tests/test_sheet_lease_emulator.py"`.
 - The Firestore emulator needs JDK 21 or later. If it does not start, check
   `java -version` and set `JAVA_HOME`.
-- The Firestore rules have an automated isolation suite (117 tests). Run
+- The Firestore rules have an automated isolation suite (118 tests). Run
   it with `firebase emulators:exec --only firestore "cd
   test/firestore-rules && ./node_modules/.bin/jest --runInBand"`, from
   the repo root. Do not run `npm test` inside `emulators:exec` — that
