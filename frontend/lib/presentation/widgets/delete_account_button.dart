@@ -32,7 +32,8 @@ class _DeleteAccountButtonState extends ConsumerState<DeleteAccountButton> {
       'delete your account',
     );
     // A team can share a tablet, so this can be the name of another scout.
-    final name = (ref.read(settingsProvider)[PrefKeys.scouterName] ?? '').trim();
+    final name = (ref.read(settingsProvider)[PrefKeys.scouterName] ?? '')
+        .trim();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => TypeToConfirmDialog(
