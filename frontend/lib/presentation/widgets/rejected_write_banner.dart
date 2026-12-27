@@ -97,3 +97,14 @@ class RejectedWriteBanner extends ConsumerWidget {
     ].join('\n');
   }
 }
+
+/// For the question before a step that makes "Try again" impossible, or null if
+/// the server refused no report. [action] is that step, after "If you".
+String? unsavedReportsWarning(int count, String action) {
+  if (count == 0) return null;
+  final (lost, them) = count == 1
+      ? ('1 report was', 'it')
+      : ('$count reports were', 'them');
+  return '$lost not saved. If you $action, you cannot save $them any more. '
+      'Cancel and tap "Try again" on the dashboard first.';
+}

@@ -140,6 +140,18 @@ void main() {
     createdAt: DateTime(2026, 1, 1),
   );
 
+  for (final isAdmin in [true, false]) {
+    testWidgets('shows delete account, admin: $isAdmin', (tester) async {
+      await growViewport(tester);
+      await tester.pumpWidget(wrap(await baseOverrides(isAdmin: isAdmin)));
+      await tester.pumpAndSettle();
+      expect(
+        find.widgetWithText(TextButton, 'delete account').hitTestable(),
+        findsOneWidget,
+      );
+    });
+  }
+
   testWidgets('shows the Sheets export section for a team admin', (
     tester,
   ) async {

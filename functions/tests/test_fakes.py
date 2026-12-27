@@ -102,6 +102,32 @@ class FirestoreContract:
         with self.assertRaises((FailedPrecondition, NotFound)):
             self.ref.delete(option=unchanged)
 
+    def test_a_write_returns_its_update_time(self):
+        """delete_account takes back only its own mark."""
+        mine = self.ref.set({'startedAt': SERVER_TIMESTAMP})
+        self.ref.delete(option=self.db.write_option(last_update_time=mine.update_time))
+        self.assertFalse(self.ref.get().exists)
+
+        mine = self.ref.set({'startedAt': SERVER_TIMESTAMP})
+        time.sleep(0.002)
+        self.ref.set({'startedAt': SERVER_TIMESTAMP})
+        with self.assertRaises(FailedPrecondition):
+            self.ref.delete(option=self.db.write_option(last_update_time=mine.update_time))
+
+    def test_create_and_delete_in_one_batch_checks_that_nothing_is_there(self):
+        """join_team, create_team and transfer_team_ownership depend on this."""
+        def commit():
+            batch = self.db.batch()
+            batch.create(self.ref, {})
+            batch.delete(self.ref)
+            batch.commit()
+        commit()
+        self.assertFalse(self.ref.get().exists)
+        self.ref.set({'a': 1})
+        with self.assertRaises(AlreadyExists):
+            commit()
+        self.assertEqual(self.stored(), {'a': 1})
+
     def test_a_write_that_changes_nothing_passes_a_precondition(self):
         """That is why transfer_team_ownership also writes `ownerSince`."""
         self.ref.set({'role': 'admin'})
@@ -120,6 +146,16 @@ class FirestoreContract:
             self.ref.update({'role': 'x'}, option=self.db.write_option(
                 last_update_time=seen.update_time))
 
+    def test_the_create_time_stays_the_same(self):
+        self.ref.set({'n': 1})
+        created = self.ref.get().create_time
+        other = self.docs.document('b')
+        other.set({'at': SERVER_TIMESTAMP})
+        self.ref.update({'n': 2})
+        self.assertEqual(self.ref.get().create_time, created)
+        self.assertLess(created, other.get().to_dict()['at'])
+        self.assertIsNone(self.docs.document('none').get().create_time)
+
     def test_queries(self):
         for doc_id, team in (('a', 't1'), ('b', 't2'), ('c', 't1')):
             self.docs.document(doc_id).set({'teamId': team})
@@ -133,6 +169,9 @@ class FirestoreContract:
         self.assertEqual(ids(query.stream()), ['a', 'c'])
         self.assertEqual(ids(query.limit(1).get()), ['a'])
         self.assertEqual(ids(self.docs.where('teamId', '==', None).get()), [])
+        self.docs.document('c').update({'name': 'x'})
+        self.assertEqual([doc.to_dict() for doc in query.select(['name']).get()], [{}, {'name': 'x'}])
+        self.assertEqual([doc.to_dict() for doc in query.select([]).get()], [{}, {}])
         self.assertEqual(ids(self.ref.collection('members').get()), ['m'])
         self.assertEqual(
             {doc.id: doc.exists for doc in self.db.get_all(

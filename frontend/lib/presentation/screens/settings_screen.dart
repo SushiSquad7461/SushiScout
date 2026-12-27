@@ -9,6 +9,7 @@ import '../providers/event_providers.dart';
 import '../theme/app_theme.dart';
 import '../theme/team_brand.dart';
 import '../widgets/color_bar.dart';
+import '../widgets/delete_account_button.dart';
 import '../widgets/team_settings_section.dart';
 
 /// Settings — the same screen's worth of content that used to live in
@@ -16,7 +17,7 @@ import '../widgets/team_settings_section.dart';
 ///
 /// Section order is unchanged: Profile (name, event code, program type),
 /// Appearance (theme mode, then the brand picker where the colour-seed chips
-/// were), Team, Sheets export behind `isTeamAdminProvider`, Done.
+/// were), Team, Sheets export behind `isTeamAdminProvider`, Account, Done.
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
 
@@ -425,6 +426,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ],
                 ),
               ],
+
+              const SizedBox(height: AppTheme.spacingXl),
+              BrandSectionLabel(brand: brand, text: "account"),
+              const SizedBox(height: AppTheme.spacingSm),
+              const DeleteAccountButton(),
 
               const SizedBox(height: AppTheme.spacingLg),
             ],

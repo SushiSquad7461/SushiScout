@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/core/auth/auth_exceptions.dart';
 import 'package:frontend/core/auth/auth_service.dart';
 import 'package:frontend/core/auth/auth_state.dart';
+import 'package:frontend/data/local/preferences.dart';
 import 'package:frontend/data/models/team.dart';
 import 'package:frontend/data/repositories/auth_repository.dart';
 import 'package:frontend/data/repositories/team_repository.dart';
@@ -13,6 +14,7 @@ import 'package:frontend/presentation/theme/app_theme.dart';
 import 'package:frontend/presentation/theme/team_brand.dart';
 import 'package:mockito/annotations.dart';
 import 'package:mockito/mockito.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'team_select_screen_test.mocks.dart';
 
@@ -25,8 +27,11 @@ void main() {
   late MockTeamRepository mockTeamRepository;
   late MockAuthService mockAuthService;
   late MockAuthRepository mockAuthRepository;
+  late SharedPreferences prefs;
 
-  setUp(() {
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({PrefKeys.scouterName: 'Al'});
+    prefs = await SharedPreferences.getInstance();
     mockTeamRepository = MockTeamRepository();
     mockAuthService = MockAuthService();
     mockAuthRepository = MockAuthRepository();
@@ -45,6 +50,7 @@ void main() {
         teamRepositoryProvider.overrideWithValue(mockTeamRepository),
         authServiceProvider.overrideWithValue(mockAuthService),
         authRepositoryProvider.overrideWithValue(mockAuthRepository),
+        sharedPreferencesProvider.overrideWithValue(prefs),
       ],
     );
     addTearDown(c.dispose);
@@ -168,6 +174,50 @@ void main() {
     verify(mockAuthRepository.signOut()).called(1);
     expect(c.read(authProvider).status, AuthStatus.unauthenticated);
     expect(tester.takeException(), isNull);
+  });
+
+  group('delete account', () {
+    final button = find.widgetWithText(TextButton, 'delete account');
+    final confirm = find.widgetWithText(FilledButton, 'delete forever');
+
+    // A person with no team cannot open the settings.
+    testWidgets('works on a small phone, on both tabs', (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final c = container();
+      await tester.pumpWidget(wrap(c));
+      await tester.pumpAndSettle();
+      expect(button.hitTestable(), findsOneWidget);
+      await openCreateTab(tester);
+
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'type delete'),
+        'delete',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+
+      verify(mockTeamRepository.deleteAccount(scouterName: 'Al')).called(1);
+      expect(c.read(authProvider).status, AuthStatus.unauthenticated);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the keyboard covers it, so the forms keep their room', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(wrap(container()));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets('both tab labels are readable on the ink app bar', (

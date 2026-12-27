@@ -106,6 +106,35 @@ The functions need these secrets in Firebase: `GOOGLE_SHEETS_CREDENTIALS`,
 `TBA_API_KEY`, `FTC_API_USERNAME`, and `FTC_API_KEY`. One missing secret stops
 the whole deploy.
 
+Deploy the functions and the rules before you release an app that needs them. For
+example, "delete account" in the app needs the function `delete_account`.
+
+## Delete an account
+
+A person deletes their own account in the app, with **delete account** in the
+settings or on the team screen. An owner must transfer or delete their team first.
+
+This data stays:
+
+- The reports and the rows in a Google Sheet. "Deleted scout" replaces the name.
+- The user id in `deletedAccounts`, in `removedMembers` of each team, and in
+  `createdBy` of a team that the person made and then transferred. These hold no
+  name and no email address.
+- The user id in the function logs, until Google deletes the logs.
+
+The app cannot find these names. Remove them by hand if the person asks:
+
+- A name with a different spelling, if it is not the name in the settings of the
+  device.
+- A name in the comments of a report.
+- A name on the reports of a team that removed the person, or on a report from
+  after the person left the team.
+- A name in a sheet that the team disconnected, in the version history of a sheet,
+  or in an exported file.
+
+Do not delete an account in the Firebase console. The person then stays in the
+member lists, and a team can lose its owner.
+
 ## Crash reports
 
 The Sentry organization is `sushi-squad-7461`.

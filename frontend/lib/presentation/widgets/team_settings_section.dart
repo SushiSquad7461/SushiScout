@@ -9,7 +9,10 @@ import '../../data/repositories/rejected_writes.dart';
 import '../../core/validation/form_validators.dart';
 import '../providers/auth_provider.dart';
 import '../theme/app_theme.dart';
+import 'progress_dialog.dart';
+import 'rejected_write_banner.dart';
 import 'team_members_list.dart';
+import 'type_to_confirm_dialog.dart';
 
 String _memberCount(Team team) =>
     team.memberCount == 1 ? '1 member' : '${team.memberCount} members';
@@ -94,8 +97,10 @@ class _TeamSettingsSectionState extends ConsumerState<TeamSettingsSection> {
   }
 
   Future<void> _leave(Team team) async {
-    final rejected = ref.read(rejectedWritesProvider).length;
-    final lost = rejected == 1 ? '1 report was' : '$rejected reports were';
+    final unsaved = unsavedReportsWarning(
+      ref.read(rejectedWritesProvider).length,
+      'leave',
+    );
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -104,10 +109,7 @@ class _TeamSettingsSectionState extends ConsumerState<TeamSettingsSection> {
         scrollable: true,
         content: Text(
           [
-            if (rejected > 0)
-              '$lost not saved. If you leave, you cannot save '
-                  '${rejected == 1 ? 'it' : 'them'} any more. Cancel and tap '
-                  '"Try again" on the dashboard first.',
+            ?unsaved,
             'The reports you uploaded stay with the team. To come back, you '
                 'need the invite code.',
           ].join('\n\n'),
@@ -132,16 +134,24 @@ class _TeamSettingsSectionState extends ConsumerState<TeamSettingsSection> {
   }
 
   Future<void> _delete(Team team) async {
-    final typed = await showDialog<String>(
+    final confirmed = await showDialog<bool>(
       context: context,
-      builder: (_) => _DeleteTeamDialog(name: team.name),
+      builder: (_) => TypeToConfirmDialog(
+        title: 'delete ${team.name}?',
+        message:
+            'This deletes the team and all its reports and events, for every '
+            'member. You cannot undo it. Rows that are already in your Google '
+            'Sheet stay there.',
+        word: team.name,
+        fieldLabel: 'team number',
+      ),
     );
-    if (typed == null) return;
+    if (confirmed != true) return;
     await _closeTeam(
       team,
       () => ref
           .read(authProvider.notifier)
-          .deleteTeam(team.id, typedNumber: typed),
+          .deleteTeam(team.id, typedNumber: team.name),
     );
   }
 
@@ -160,7 +170,7 @@ class _TeamSettingsSectionState extends ConsumerState<TeamSettingsSection> {
     final progress = DialogRoute<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => const _ProgressDialog(),
+      builder: (_) => const ProgressDialog(),
     );
     unawaited(navigator.push(progress));
     try {
@@ -491,132 +501,6 @@ class _TeamSettingsSectionState extends ConsumerState<TeamSettingsSection> {
                   : const Text('create'),
             ),
           ],
-        ),
-      ],
-    );
-  }
-}
-
-/// Has no button, and the back button does nothing: the server is at work.
-class _ProgressDialog extends StatefulWidget {
-  const _ProgressDialog();
-
-  @override
-  State<_ProgressDialog> createState() => _ProgressDialogState();
-}
-
-class _ProgressDialogState extends State<_ProgressDialog> {
-  bool _slow = false;
-  late final Timer _timer;
-
-  @override
-  void initState() {
-    super.initState();
-    // On a captive portal, the answer can take minutes.
-    _timer = Timer(
-      const Duration(seconds: 30),
-      () => setState(() => _slow = true),
-    );
-  }
-
-  @override
-  void dispose() {
-    _timer.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return PopScope(
-      canPop: false,
-      child: AlertDialog(
-        content: Row(
-          children: [
-            const CircularProgressIndicator(),
-            const SizedBox(width: AppTheme.spacingMd),
-            Expanded(
-              child: Text(
-                _slow
-                    ? 'The network is slow. You can close the app, and look '
-                          'again later.'
-                    : 'This can take a moment…',
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Closes with the typed number, or with null on cancel.
-class _DeleteTeamDialog extends StatefulWidget {
-  final String name;
-
-  const _DeleteTeamDialog({required this.name});
-
-  @override
-  State<_DeleteTeamDialog> createState() => _DeleteTeamDialogState();
-}
-
-class _DeleteTeamDialogState extends State<_DeleteTeamDialog> {
-  final _ctrl = TextEditingController();
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  bool get _matches =>
-      widget.name.trim().isNotEmpty && _ctrl.text.trim() == widget.name.trim();
-
-  void _confirm() => Navigator.pop(context, widget.name);
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return AlertDialog(
-      title: Text('delete ${widget.name}?'),
-      // With the keyboard open, a small phone has little room.
-      scrollable: true,
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'This deletes the team and all its reports and events, for every '
-            'member. You cannot undo it. Rows that are already in your Google '
-            'Sheet stay there.',
-          ),
-          const SizedBox(height: AppTheme.spacingMd),
-          Text('Type ${widget.name} to confirm.'),
-          const SizedBox(height: AppTheme.spacingSm),
-          TextField(
-            controller: _ctrl,
-            autofocus: true,
-            decoration: const InputDecoration(labelText: 'team number'),
-            onChanged: (_) => setState(() {}),
-            onSubmitted: (_) {
-              if (_matches) _confirm();
-            },
-            // The keyboard stays open if the number is wrong.
-            onEditingComplete: () {},
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('cancel'),
-        ),
-        FilledButton(
-          onPressed: _matches ? _confirm : null,
-          style: FilledButton.styleFrom(
-            backgroundColor: colorScheme.error,
-            foregroundColor: colorScheme.onError,
-          ),
-          child: const Text('delete forever'),
         ),
       ],
     );

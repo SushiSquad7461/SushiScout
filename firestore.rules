@@ -120,7 +120,12 @@ service cloud.firestore {
 
     match /users/{userId} {
       allow read:   if isSignedIn() && request.auth.uid == userId;
+      // delete_account writes the deletedAccounts document. Without this check,
+      // another device could create the profile again, because its old token
+      // stays valid for up to an hour. Clients cannot read or write that
+      // document.
       allow create: if isSignedIn() && request.auth.uid == userId
+                      && !exists(/databases/$(database)/documents/deletedAccounts/$(userId))
                       && (!('teamMemberships' in request.resource.data)
                           || request.resource.data.teamMemberships == {});
       // teamMemberships is the claim source — a client may update its own

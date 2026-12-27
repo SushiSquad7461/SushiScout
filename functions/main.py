@@ -531,6 +531,33 @@ def _sync_team_claims(db, uid: str) -> None:
     logger.warn(f"Memberships of {uid} kept changing while the claim was set")
 
 
+def _account_mark(db, uid: str):
+    """The document that says that delete_account ran for this person.
+
+    It outlives the account, because a token stays valid for up to an hour. The
+    rules read it too, so that an old token cannot create the profile again. It
+    holds a time only. Firebase never gives the same uid to another person."""
+    return db.collection('deletedAccounts').document(uid)
+
+
+def _require_no_account_mark(db, batch, uid: str) -> None:
+    """Make the batch fail with AlreadyExists if delete_account marked `uid`.
+
+    Use this in each batch that can add a person to a team, or make them an
+    owner. A read before the batch is not enough: the delete can run between."""
+    mark_ref = _account_mark(db, uid)
+    batch.create(mark_ref, {})
+    batch.delete(mark_ref)
+
+
+def _account_deleted() -> https_fn.HttpsError:
+    # Not FAILED_PRECONDITION. Installed apps show that code as "can't leave the
+    # team" and hide this message.
+    return https_fn.HttpsError(
+        https_fn.FunctionsErrorCode.PERMISSION_DENIED,
+        "This account was deleted. Sign in again to make a new one.")
+
+
 @https_fn.on_call()
 @monitoring.monitored
 def create_team(req: https_fn.CallableRequest) -> dict:
@@ -566,7 +593,11 @@ def create_team(req: https_fn.CallableRequest) -> dict:
     # the whole map: a stale copy would restore a team the user just left.
     batch.set(db.collection('users').document(uid),
               {'currentTeamId': team_id, 'teamMemberships': {team_id: 'admin'}}, merge=True)
-    batch.commit()
+    _require_no_account_mark(db, batch, uid)
+    try:
+        batch.commit()
+    except AlreadyExists:
+        raise _account_deleted()
 
     _sync_team_claims(db, uid)
     return {'teamId': team_id, 'name': name, 'inviteCode': invite_code,
@@ -638,9 +669,12 @@ def join_team(req: https_fn.CallableRequest) -> dict:
             batch.delete(marker_ref)
         batch.set(db.collection('users').document(uid),
                   {'currentTeamId': team_id, 'teamMemberships': {team_id: 'member'}}, merge=True)
+        _require_no_account_mark(db, batch, uid)
         try:
             batch.commit()
         except AlreadyExists:
+            if _account_mark(db, uid).get().exists:
+                raise _account_deleted()
             if member_ref.get().exists:
                 raise already_member(team_id)
             raise FailedPrecondition('This person was just removed')
@@ -681,6 +715,27 @@ def _team_owner(team: dict) -> str | None:
     return team.get('ownerId') or team.get('createdBy')
 
 
+def _commit_leave(db, team_id: str, member_snap) -> str | None:
+    """Take a person out of a team because they want to leave. Returns the team
+    that is active after that. Check first that they do not own the team."""
+    uid, team_ref = member_snap.id, db.collection('teams').document(team_id)
+    user_ref = db.collection('users').document(uid)
+    user_update = _user_without_team(user_ref.get(), team_id)
+
+    batch = db.batch()
+    # The precondition also makes a double tap count once.
+    batch.delete(member_snap.reference, option=db.write_option(
+        last_update_time=member_snap.update_time))
+    batch.update(team_ref, {'memberCount': firestore.Increment(-1)})
+    # Another phone of this person keeps its old token for up to an hour. The
+    # rules refuse it because of this marker. join_team deletes the marker.
+    batch.set(team_ref.collection('removedMembers').document(uid),
+              {'removedAt': firestore.SERVER_TIMESTAMP, 'removedBy': uid})
+    batch.set(user_ref, user_update, merge=True)
+    batch.commit()
+    return user_update['currentTeamId']
+
+
 def _retry_on_conflict(attempt):
     """Run `attempt`, and run it again if its write precondition fails, or if
     Firestore stops the write because another call locks the same documents.
@@ -711,7 +766,6 @@ def leave_team(req: https_fn.CallableRequest) -> dict:
 
     team_ref = db.collection('teams').document(team_id)
     member_ref = team_ref.collection('members').document(uid)
-    user_ref = db.collection('users').document(uid)
 
     def leave() -> str | None:
         # Read the member before the team. A transfer changes both in one
@@ -729,24 +783,152 @@ def leave_team(req: https_fn.CallableRequest) -> dict:
         if _team_owner(team_snap.to_dict() or {}) == uid:
             raise https_fn.HttpsError(https_fn.FunctionsErrorCode.FAILED_PRECONDITION,
                                       "Transfer ownership before you leave the team")
-        user_update = _user_without_team(user_ref.get(), team_id)
-
-        batch = db.batch()
-        # The precondition also makes a double tap count once.
-        batch.delete(member_ref, option=db.write_option(
-            last_update_time=member_snap.update_time))
-        batch.update(team_ref, {'memberCount': firestore.Increment(-1)})
-        # Another phone of this person keeps its old token for up to an hour. The
-        # rules refuse it because of this marker. join_team deletes the marker.
-        batch.set(team_ref.collection('removedMembers').document(uid),
-                  {'removedAt': firestore.SERVER_TIMESTAMP, 'removedBy': uid})
-        batch.set(user_ref, user_update, merge=True)
-        batch.commit()
-        return user_update['currentTeamId']
+        return _commit_leave(db, team_id, member_snap)
 
     current_team_id = _retry_on_conflict(leave)
     _sync_team_claims(db, uid)
     return {'success': True, 'currentTeamId': current_team_id}
+
+
+def _mark_account(db, uid: str):
+    """Stop each create, join, and transfer for this person. Returns the option
+    that takes back this mark, and not the mark of a later call."""
+    written = _account_mark(db, uid).set({'startedAt': firestore.SERVER_TIMESTAMP})
+    return db.write_option(last_update_time=written.update_time)
+
+
+def _owned_teams(db, uid: str) -> list:
+    """The numbers of the teams that a person owns. A team from before the owner
+    role has only `createdBy`. See _team_owner."""
+    teams = db.collection('teams')
+    found = {doc.id: doc.to_dict() or {} for field in ('ownerId', 'createdBy')
+             for doc in teams.where(field, '==', uid).get()}
+    return sorted((str(team.get('name') or '') for team in found.values()
+                   if _team_owner(team) == uid), key=lambda name: (len(name), name))
+
+
+def _require_no_owned_team(db, uid: str) -> None:
+    names = _owned_teams(db, uid)
+    if not names:
+        return
+    if len(names) == 1:
+        owned, them = f"team {names[0]}", "it"
+    else:
+        owned, them = f"teams {', '.join(names[:-1])} and {names[-1]}", "them"
+    raise https_fn.HttpsError(
+        https_fn.FunctionsErrorCode.FAILED_PRECONDITION,
+        f"You own {owned}. Transfer or delete {them} first, then delete your account.")
+
+
+# Takes the place of a name. Not empty: installed apps show "scouted by" before it.
+_DELETED_SCOUT = 'Deleted scout'
+
+
+def _comparable_name(value) -> str:
+    """A name without the differences that a keyboard makes."""
+    return ' '.join(value.split()).casefold() if isinstance(value, str) else ''
+
+
+def _teams_left(db, uid: str) -> dict:
+    """The ids of the teams that a person left, and when. Not the teams that
+    removed them: the person picks the name that delete_account looks for, so
+    they could take the names of other people off the reports of that team."""
+    markers = [team.reference.collection('removedMembers').document(uid)
+               for team in db.collection('teams').select([]).get()]
+    found = {snap.reference.path.split('/')[1]: snap.to_dict() or {}
+             for snap in (db.get_all(markers) if markers else ()) if snap.exists}
+    return {team_id: marker['removedAt'] for team_id, marker in found.items()
+            if marker.get('removedBy') == uid and marker.get('removedAt')}
+
+
+def _remove_names_from_reports(db, team_id: str, names: set, left_at) -> None:
+    """Replace each of `names` on the reports of a team. on_match_written then
+    changes the rows in the team's sheet.
+
+    Only on the reports from before `left_at`. The person could edit those as a
+    member. With the later ones too, somebody who left could still take the name
+    of a teammate off the new reports. `create_time` comes from the server."""
+    reports = (db.collection('matches').where('teamId', '==', team_id)
+               .select(['scouterName']).get())
+    found = [doc.reference for doc in reports
+             if doc.create_time <= left_at
+             and _comparable_name((doc.to_dict() or {}).get('scouterName')) in names]
+    for start in range(0, len(found), 400):
+        batch = db.batch()
+        for ref in found[start:start + 400]:
+            batch.update(ref, {'scouterName': _DELETED_SCOUT})
+        batch.commit()
+
+
+# Most calls take about a second. The rest is for a team with many reports.
+@https_fn.on_call(timeout_sec=540)
+@monitoring.monitored
+def delete_account(req: https_fn.CallableRequest) -> dict:
+    """Delete the caller's own account, with their profile and memberships.
+
+    It reads no user id from the request. An owner must transfer or delete their
+    team first. The reports stay with the team, without the name of this person.
+    They hold no user id, so this looks for the name and the email address of the
+    account, and for the `scouterName` that the app has stored. That name gives
+    them no new power: a member can edit each report of their team, and this
+    changes only the reports from before they left.
+
+    The mark comes first, so nobody can give this person a team after the check
+    for owned teams. The account goes last. If a step before that fails, the
+    person can sign in and call again, and the mark goes away, so that they can
+    also keep the account."""
+    if not req.auth:
+        raise https_fn.HttpsError(https_fn.FunctionsErrorCode.UNAUTHENTICATED, "Must be authenticated")
+    uid = req.auth.uid
+    db = get_db()
+
+    def leave(team_id: str) -> None:
+        team_ref = db.collection('teams').document(team_id)
+        member_snap = team_ref.collection('members').document(uid).get()
+        if not member_snap.exists:
+            return
+        if team_ref.get().exists:
+            _commit_leave(db, team_id, member_snap)
+        else:
+            # Somebody deleted the team in the Firebase console, which leaves
+            # its members. That must not stop this person.
+            member_snap.reference.delete()
+
+    profile = db.collection('users').document(uid).get().to_dict() or {}
+    token = req.auth.token
+    names = {_comparable_name(name) for name in (
+        profile.get('displayName'), profile.get('email'), token.get('name'),
+        token.get('email'), (req.data or {}).get('scouterName'))} - {''}
+
+    this_mark = _mark_account(db, uid)
+    try:
+        _require_no_owned_team(db, uid)
+        # Both lists, in case an old bug left a team in only one of them.
+        for team_id in {**(req.auth.token.get('teams') or {}), **_user_memberships(db, uid)}:
+            _retry_on_conflict(lambda: leave(team_id))
+        # Before the profile, which holds the list for this call.
+        _sync_team_claims(db, uid)
+        # After the leaves. The rules now refuse a report with the old name.
+        if names:
+            for team_id, left_at in _teams_left(db, uid).items():
+                _retry_on_conflict(
+                    lambda: _remove_names_from_reports(db, team_id, names, left_at))
+        db.collection('users').document(uid).delete()
+        try:
+            fb_auth.delete_user(uid)
+        except fb_auth.UserNotFoundError:
+            pass  # a double tap, or a second call after a lost answer
+    except Exception:
+        try:
+            _account_mark(db, uid).delete(option=this_mark)
+        except GoogleAPIError as e:
+            # Another call made a new mark, or Firestore is down. The person can
+            # still call again, and that call deletes the account.
+            logger.warn(f"Could not take back the mark of an account: {type(e).__name__}")
+        raise
+
+    logger.info("An account was deleted by its owner")
+    return {'success': True}
 
 
 def _unique_invite_code(db) -> str:
@@ -1049,6 +1231,10 @@ def transfer_team_ownership(req: https_fn.CallableRequest) -> dict:
     team_ref = db.collection('teams').document(team_id)
     member_ref = team_ref.collection('members').document(user_id)
 
+    deleted_account = https_fn.HttpsError(
+        https_fn.FunctionsErrorCode.FAILED_PRECONDITION,
+        "That account was deleted, so it can't own the team")
+
     def checked_member():
         """The new owner's member document, if the caller may transfer to them."""
         member_snap = member_ref.get()
@@ -1064,9 +1250,7 @@ def transfer_team_ownership(req: https_fn.CallableRequest) -> dict:
         try:
             fb_auth.get_user(user_id)
         except fb_auth.UserNotFoundError:
-            raise https_fn.HttpsError(
-                https_fn.FunctionsErrorCode.FAILED_PRECONDITION,
-                "That account was deleted, so it can't own the team")
+            raise deleted_account
         return member_snap
 
     def promote() -> None:
@@ -1091,7 +1275,11 @@ def transfer_team_ownership(req: https_fn.CallableRequest) -> dict:
         batch.update(member_ref, {'role': 'admin', 'ownerSince': now})
         batch.set(db.collection('users').document(user_id),
                   {'teamMemberships': {team_id: 'admin'}}, merge=True)
-        batch.commit()
+        _require_no_account_mark(db, batch, user_id)
+        try:
+            batch.commit()
+        except AlreadyExists:
+            raise deleted_account
 
     _retry_on_conflict(promote)
     _sync_team_claims(db, user_id)
@@ -1186,10 +1374,14 @@ def delete_team(req: https_fn.CallableRequest) -> dict:
         """Add the writes that take one person out. The rules refuse their old
         token because of the marker, so it must outlive the team."""
         user_ref = db.collection('users').document(user_id)
+        user_snap = user_ref.get()
         batch.delete(members.document(user_id))
         batch.set(team_ref.collection('removedMembers').document(user_id),
                   {'removedAt': firestore.SERVER_TIMESTAMP, 'removedBy': uid})
-        batch.set(user_ref, _user_without_team(user_ref.get(), team_id), merge=True)
+        # delete_account can delete the profile while this runs. Do not make a new
+        # one for an account that is gone.
+        if user_snap.exists:
+            batch.set(user_ref, _user_without_team(user_snap, team_id), merge=True)
 
     def remove_other(user_id: str) -> None:
         batch = db.batch()

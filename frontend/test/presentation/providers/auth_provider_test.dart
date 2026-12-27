@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/core/auth/auth_exceptions.dart';
 import 'package:frontend/core/auth/auth_service.dart';
 import 'package:frontend/core/auth/auth_state.dart';
+import 'package:frontend/data/local/preferences.dart';
 import 'package:frontend/data/models/team.dart';
 import 'package:frontend/data/models/user_profile.dart';
 import 'package:frontend/data/repositories/auth_repository.dart';
@@ -15,6 +16,7 @@ import 'package:frontend/data/repositories/team_repository.dart';
 import 'package:frontend/presentation/providers/auth_provider.dart';
 import 'package:mockito/annotations.dart';
 import 'package:mockito/mockito.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'auth_provider_test.mocks.dart';
 
@@ -85,7 +87,9 @@ void main() {
   AuthState state() => container.read(authProvider);
   AuthNotifier notifier() => container.read(authProvider.notifier);
 
-  setUp(() {
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({PrefKeys.scouterName: 'Alice'});
+    final prefs = await SharedPreferences.getInstance();
     authService = MockAuthService();
     authRepository = MockAuthRepository();
     teamRepository = MockTeamRepository();
@@ -95,6 +99,7 @@ void main() {
         authServiceProvider.overrideWithValue(authService),
         authRepositoryProvider.overrideWithValue(authRepository),
         teamRepositoryProvider.overrideWithValue(teamRepository),
+        sharedPreferencesProvider.overrideWithValue(prefs),
       ],
     );
     addTearDown(container.dispose);
@@ -216,22 +221,27 @@ void main() {
       expect(state().currentTeamId, 'teamB');
     });
 
-    test('reloadProfile keeps a team that the person opens meanwhile', () async {
-      serverProfile(
-        currentTeamId: 'teamA',
-        memberships: {'teamA': 'admin', 'teamB': 'member'},
-      );
-      await open();
+    test(
+      'reloadProfile keeps a team that the person opens meanwhile',
+      () async {
+        serverProfile(
+          currentTeamId: 'teamA',
+          memberships: {'teamA': 'admin', 'teamB': 'member'},
+        );
+        await open();
 
-      final slowRead = Completer<Team?>();
-      when(teamRepository.getTeam('teamA')).thenAnswer((_) => slowRead.future);
-      final reloaded = notifier().reloadProfile();
-      await pumpEventQueue();
-      await notifier().switchTeam('teamB');
-      slowRead.complete(team('teamA'));
-      await reloaded;
-      expect(state().currentTeamId, 'teamB');
-    });
+        final slowRead = Completer<Team?>();
+        when(
+          teamRepository.getTeam('teamA'),
+        ).thenAnswer((_) => slowRead.future);
+        final reloaded = notifier().reloadProfile();
+        await pumpEventQueue();
+        await notifier().switchTeam('teamB');
+        slowRead.complete(team('teamA'));
+        await reloaded;
+        expect(state().currentTeamId, 'teamB');
+      },
+    );
 
     // The team screen must not come back: a second tap makes a second team.
     test('reloadProfile does not interrupt a create', () async {
@@ -1030,6 +1040,171 @@ void main() {
 
   // This runs from the settings sheet too, so it must not set a loading or an
   // error status.
+  group('deleteAccount', () {
+    late List<AuthStatus> seen;
+
+    Future<void> openWith(Map<String, String> memberships) async {
+      serverProfile(
+        currentTeamId: memberships.keys.firstOrNull,
+        memberships: memberships,
+      );
+      await open();
+      clearInteractions(authRepository);
+      clearInteractions(authService);
+      seen = [];
+      container.listen(authProvider, (_, next) => seen.add(next.status));
+    }
+
+    RejectedWrite refusedReport() => RejectedWrite(
+      matchId: 'm1',
+      kind: MatchWriteKind.create,
+      message: 'x',
+      retry: () {},
+    );
+
+    /// Nothing may write the profile again.
+    void verifyNoProfileWrite() {
+      verifyNever(authRepository.updateCurrentTeamId(any));
+      verifyNever(authService.forceRefreshClaims());
+      verifyNever(authRepository.signInWithGoogle());
+    }
+
+    for (final memberships in [
+      {'teamA': 'member', 'teamB': 'member'},
+      <String, String>{},
+    ]) {
+      test('from ${memberships.length} teams, signs out after it', () async {
+        await openWith(memberships);
+        container
+            .read(rejectedWritesProvider.notifier)
+            .add(refusedReport()); // the dialog warned about this one
+        await notifier().deleteAccount();
+        await pumpEventQueue();
+
+        verifyInOrder([
+          teamRepository.waitForUploads(then: 'delete your account'),
+          teamRepository.deleteAccount(scouterName: 'Alice'),
+          authRepository.signOut(),
+        ]);
+        verifyNoProfileWrite();
+        expect(state().status, AuthStatus.unauthenticated);
+        expect(state().userId, isNull);
+        expect(seen.toSet(), {AuthStatus.unauthenticated});
+        expect(container.read(rejectedWritesProvider), isEmpty);
+        expect(container.read(settingsProvider)[PrefKeys.scouterName], '');
+      });
+    }
+
+    test('does not start if a report cannot upload', () async {
+      await openWith({'teamA': 'member'});
+      when(
+        teamRepository.waitForUploads(then: anyNamed('then')),
+      ).thenAnswer((_) async => throw const AuthException('waiting'));
+      await expectLater(
+        notifier().deleteAccount(),
+        throwsA(isA<AuthException>()),
+      );
+
+      when(teamRepository.waitForUploads(then: anyNamed('then'))).thenAnswer(
+        (_) async => container
+            .read(rejectedWritesProvider.notifier)
+            .add(refusedReport()),
+      );
+      await expectLater(
+        notifier().deleteAccount(),
+        throwsA(
+          isA<AuthException>().having(
+            (e) => e.message,
+            'message',
+            contains('before you delete your account'),
+          ),
+        ),
+      );
+
+      verifyNever(
+        teamRepository.deleteAccount(scouterName: anyNamed('scouterName')),
+      );
+      expect(state().currentTeamId, 'teamA');
+    });
+
+    test('an owner stays signed in', () async {
+      await openWith({'teamA': 'admin'});
+      when(
+        teamRepository.deleteAccount(scouterName: anyNamed('scouterName')),
+      ).thenAnswer((_) async => throw const AuthException('You own team 254.'));
+      await expectLater(
+        notifier().deleteAccount(),
+        throwsA(isA<AuthException>()),
+      );
+      await pumpEventQueue();
+
+      verifyNever(authRepository.signOut());
+      expect(state().currentTeamId, 'teamA');
+      expect(seen.toSet().difference({AuthStatus.authenticated}), isEmpty);
+      expect(container.read(settingsProvider)[PrefKeys.scouterName], 'Alice');
+    });
+
+    test('shows the teams that are left if the server stops halfway', () async {
+      await openWith({'teamA': 'member', 'teamB': 'member'});
+      when(
+        teamRepository.deleteAccount(scouterName: anyNamed('scouterName')),
+      ).thenAnswer((_) async {
+        serverProfile(currentTeamId: 'teamB', memberships: {'teamB': 'member'});
+        throw const AuthException('Try again.');
+      });
+      await expectLater(
+        notifier().deleteAccount(),
+        throwsA(isA<AuthException>()),
+      );
+      await pumpEventQueue();
+      expect(state().currentTeamId, 'teamB');
+    });
+
+    // The read of the profile fails too, and that must not end the session.
+    test('a failure without a team keeps the team screen open', () async {
+      await openWith({});
+      when(
+        teamRepository.deleteAccount(scouterName: anyNamed('scouterName')),
+      ).thenAnswer((_) async {
+        when(
+          authRepository.getCurrentUserProfile(),
+        ).thenAnswer((_) async => throw firestoreError('unavailable'));
+        throw const AuthException('No network.');
+      });
+      await expectLater(
+        notifier().deleteAccount(),
+        throwsA(isA<AuthException>()),
+      );
+      await pumpEventQueue();
+      expect(state().status, AuthStatus.needsTeamSelection);
+      expect(state().userId, 'alice');
+    });
+
+    test('a slow team switch does not store its team', () async {
+      await openWith({'teamA': 'member', 'teamB': 'member'});
+      final answer = Completer<Team?>();
+      when(teamRepository.getTeam('teamB')).thenAnswer((_) => answer.future);
+      final switching = notifier().switchTeam('teamB');
+      await notifier().deleteAccount();
+      answer.complete(team('teamB'));
+      await switching;
+      await pumpEventQueue();
+
+      verifyNoProfileWrite();
+      expect(state().status, AuthStatus.unauthenticated);
+    });
+
+    test('a failed sign-out still ends the session', () async {
+      await openWith({'teamA': 'member'});
+      when(
+        authRepository.signOut(),
+      ).thenAnswer((_) async => throw Exception('Google does not answer'));
+      await notifier().deleteAccount();
+      expect(state().status, AuthStatus.unauthenticated);
+      expect(state().userId, isNull);
+    });
+  });
+
   group('leaveTeam', () {
     late List<AuthStatus> seen;
 

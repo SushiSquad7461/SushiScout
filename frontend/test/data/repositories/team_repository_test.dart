@@ -185,6 +185,72 @@ void main() {
       await refused;
     });
 
+    testWidgets('waitForUploads names what the person wants to do', (
+      tester,
+    ) async {
+      firestore.uploads = Completer<void>().future;
+      final refused = expectLater(
+        repo.waitForUploads(then: 'delete your account'),
+        throwsMessage(
+          'Some reports are still waiting to upload. Connect to the internet, '
+          'wait for the upload, then delete your account.',
+        ),
+      );
+      await tester.pump(const Duration(seconds: 10));
+      await refused;
+    });
+
+    group('deleteAccount', () {
+      // The server takes the account from the token, and nothing else.
+      test('sends no user id', () async {
+        await repo.deleteAccount(scouterName: 'Al');
+        final (name, data) = functions.calls.single;
+        expect(name, 'delete_account');
+        expect(data, {'scouterName': 'Al'});
+        expect(functions.options?.timeout, const Duration(minutes: 9));
+      });
+
+      for (final (code, message, shown) in [
+        (
+          'failed-precondition',
+          'You own team 254. Transfer or delete it first, then delete your '
+              'account.',
+          'You own team 254. Transfer or delete it first, then delete your '
+              'account.',
+        ),
+        // No network.
+        (
+          'unavailable',
+          'UNAVAILABLE',
+          'Network connection error. Please check your internet and try again.',
+        ),
+        // A server from before this function.
+        (
+          'not-found',
+          'NOT_FOUND',
+          "The server can't delete accounts yet. Try again later.",
+        ),
+        // Either of them, in a browser.
+        (
+          'internal',
+          'internal',
+          "Couldn't confirm that your account was deleted. Check your internet "
+              'connection and try again. If it still fails, try again later.',
+        ),
+      ]) {
+        test('explains $code', () async {
+          functions.error = FirebaseFunctionsException(
+            code: code,
+            message: message,
+          );
+          await expectLater(
+            repo.deleteAccount(scouterName: ''),
+            throwsA(isA<Exception>().having(userMessageFor, 'message', shown)),
+          );
+        });
+      }
+    });
+
     // A big team takes longer than the 60 second default.
     test('deleteTeam waits 9 minutes', () async {
       await repo.deleteTeam(teamId: 'teamA', typedNumber: '254');

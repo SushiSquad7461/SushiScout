@@ -102,6 +102,8 @@ match list and the connection-status widgets share this subscription.
   that can write. If the document does not exist, the minimum is 1.
 - `sheet_leases` — server-only locks for the Sheets export. No rule names
   this collection, so clients cannot read it or write it.
+- `deletedAccounts/{uid}` — server-only marks of `delete_account`. Each one holds
+  only a time. Do not delete a mark in the first hour after the account is gone.
 
 ### Games
 
@@ -160,8 +162,9 @@ these rules:
     it (`_team_owner` on the server, `Team.ownerId` in the app).
   - The owner cannot leave the team, and nobody can remove or demote the
     owner. So a team always has an owner.
-  - If the owner deletes their account, no callable can repair the team. Set
-    `ownerId` to the uid of an admin in the Firebase console.
+  - `delete_account` refuses an owner. If a person deletes the account of an
+    owner in the Firebase console, no callable can repair the team. Set
+    `ownerId` to the uid of an admin there.
 - **Gate each admin-only callable with `_require_admin_of_team`.** It checks
   the claim and the member document. The owner can demote an admin, and the
   old token then says `admin` for up to one hour. A check of the claim alone
@@ -184,9 +187,12 @@ these rules:
   change. It locks each document that it reads, so calls at the same
   moment block each other, and all of them can fail. A whole team joins at
   the same time.
-- **A leave waits for the uploads first** (`TeamRepository.leaveTeam`). The
-  server refuses the reports of a person who left, and their only copy is on
-  the device.
+- **A leave and an account deletion wait for the uploads first**
+  (`AuthNotifier._waitForUploads`). The server refuses the reports of a person
+  who left, and their only copy is on the device.
+- **"Delete account" is on two screens:** the settings and the team screen. A
+  person with no team cannot open the settings. Google Play requires that each
+  person can delete their account in the app.
 - **A form and the trash keep the team that they were opened for.** A slow
   team switch can end while they are open. A save for the new team with an
   event of the old team is refused, and the report is lost.
@@ -256,6 +262,32 @@ these rules:
   outside the transaction. So a delete at the same moment stops the
   connection. Do not read the team inside the transaction. Each join writes
   the team, so the joins and the connection would block each other.
+- `delete_account` — a person uses this callable to delete their own account. It
+  reads no user id from the request. It refuses an owner, and names the teams.
+  Do not change the order of the steps:
+  1. It writes the mark `deletedAccounts/{uid}`. After that, no join, create, or
+     transfer can commit for this person (`_require_no_account_mark`). The rules
+     read the mark too, so an old token cannot create the profile again.
+  2. It looks for owned teams. A look before the mark is not safe, because a
+     transfer can commit between the two.
+  3. It leaves each team, as `leave_team` does. The `removedMembers` markers stay,
+     and they refuse the reports of an old token.
+  4. It clears the claim, and takes the name of the person off the reports
+     (`_remove_names_from_reports`). Before step 3, an old token could add the
+     name again. `on_match_written` then changes the rows in the sheet.
+  5. It deletes the profile, and deletes the Auth account last.
+
+  If a step fails, it takes the mark back, and the person can try again or keep
+  the account. The reports stay with the team, and "Deleted scout" replaces the
+  name. A report holds no uid, only the name that the scout typed. So the function
+  looks for the name and the email address of the account, and for the scouter
+  name that the app has stored. Capital letters and spaces do not matter. Two
+  scouts with the same name in one team both lose it. It includes the teams that
+  the person left before, but only the reports from before the leave. It does not
+  include a team that removed the person. The person picks the name, so do not
+  remove these two limits. Do not add a uid to a report: this function
+  must then remove it. Use `_require_no_account_mark` in each new batch that can add a
+  person to a team or make an owner.
 - `list_team_members` — an admin-only callable that returns the names,
   email addresses, and roles of a team's members. Do not open it to plain
   members, because it returns email addresses.
@@ -587,13 +619,13 @@ or fewer.
 ## Testing
 
 - Run `flutter test` from `frontend/` to run the full Dart suite
-  (currently 941 tests). The repository tests use `fake_cloud_firestore`.
+  (currently 964 tests). The repository tests use `fake_cloud_firestore`.
 - `flutter test` skips `test/core/web_error_text_web_test.dart`, because it
   needs a browser. CI runs it. To run it yourself, use this command from
   `frontend/`: `dart run test:test -p chrome
   test/core/web_error_text_web_test.dart`.
 - Run `./venv/bin/python -m pytest tests/` from `functions/` to run the
-  Python suite (currently 331 tests). Twenty-four of these tests need the
+  Python suite (currently 368 tests). Thirty-two of these tests need the
   Firestore emulator, and pytest skips them without it. They make calls
   overlap, which the in-memory fakes cannot do. CI runs them in the
   `firestore-rules-test` job. After you change a membership callable or the
@@ -603,7 +635,7 @@ or fewer.
   tests/test_sheet_lease_emulator.py"`.
 - The Firestore emulator needs JDK 21 or later. If it does not start, check
   `java -version` and set `JAVA_HOME`.
-- The Firestore rules have an automated isolation suite (115 tests). Run
+- The Firestore rules have an automated isolation suite (117 tests). Run
   it with `firebase emulators:exec --only firestore "cd
   test/firestore-rules && ./node_modules/.bin/jest --runInBand"`, from
   the repo root. Do not run `npm test` inside `emulators:exec` — that

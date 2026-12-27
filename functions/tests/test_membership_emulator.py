@@ -50,11 +50,12 @@ class TestMembershipOnEmulator(unittest.TestCase):
         self.db = _client()
         self.team_id, self.code = uuid.uuid4().hex, uuid.uuid4().hex[:8].upper()
         self.team = self.db.collection('teams').document(self.team_id)
-        self.claims = {}
+        self.claims, self.deleted_accounts = {}, []
         for target, value in (
             ('main.get_db', Mock(return_value=self.db)),
             ('main._set_team_claims', lambda uid, teams: self.claims.update({uid: dict(teams)})),
             ('main.fb_auth.get_user', Mock()),
+            ('main.fb_auth.delete_user', self.deleted_accounts.append),
         ):
             patcher = patch(target, value)
             patcher.start()
@@ -210,6 +211,109 @@ class TestMembershipOnEmulator(unittest.TestCase):
             if results[0] == 'ok':
                 self.assertEqual([m.id for m in self.team.collection('members').get()], [])
                 self.assertFalse(self.team.get().exists)
+
+    def new_team(self):
+        self.team_id, self.code = uuid.uuid4().hex, uuid.uuid4().hex[:8].upper()
+        self.team = self.db.collection('teams').document(self.team_id)
+
+    def assertAccountIsGone(self, uid):
+        self.assertIn(uid, self.deleted_accounts)
+        self.assertEqual(self.claims[uid], {})
+        self.assertFalse(self.db.collection('users').document(uid).get().exists)
+        self.assertFalse(self.team.collection('members').document(uid).get().exists)
+        self.assertEqual(self.db.collection('teams').where('ownerId', '==', uid).get(), [])
+
+    def test_a_double_tap_on_delete_account_counts_once(self):
+        self.seed(alice='admin', bob='member')
+        self.assertEqual(self.at_once(*[('delete_account', 'bob', {})] * 4), ['ok'] * 4)
+        self.assertAccountIsGone(self.uid('bob'))
+        self.assertCountIsRight(1)
+
+    def test_the_name_goes_while_the_team_works(self):
+        """Other people delete and edit reports at the same moment."""
+        self.seed(alice='admin', bob='member')
+        uid = self.uid('bob')
+        self.db.collection('users').document(uid).set({'displayName': 'Bob'}, merge=True)
+        reports = [self.db.collection('matches').document(f'{self.team_id}_e_qm{i}_1')
+                   for i in range(40)]
+        for ref in reports:
+            ref.set({'teamId': self.team_id, 'scouterName': 'bob ', 'comments': ''})
+
+        def rival():
+            for ref in reports[:3]:
+                ref.delete()
+            for ref in reports[3:]:
+                ref.update({'comments': 'edited'})
+        other = threading.Thread(target=rival)
+        other.start()
+        self.assertEqual(self.at_once(('delete_account', 'bob', {})), ['ok'])
+        other.join()
+        left = [doc.to_dict() for doc in
+                self.db.collection('matches').where('teamId', '==', self.team_id).get()]
+        self.assertEqual(left, [{'teamId': self.team_id, 'scouterName': 'Deleted scout',
+                                 'comments': 'edited'}] * 37)
+
+    def test_a_deleted_account_never_joins_or_creates_a_team(self):
+        """Another phone with an old token joins and creates at the same moment."""
+        deleted = 0
+        for _ in range(15):
+            self.new_team()
+            self.seed(alice='admin')
+            uid = self.uid('bob')
+            self.db.collection('users').document(uid).set({'email': 'b@x', 'teamMemberships': {}})
+            results = self.at_once(
+                ('delete_account', 'bob', {}),
+                ('join_team', 'bob', {'inviteCode': self.code}),
+                ('create_team', 'bob', {'name': '99'}))
+            self.assertTrue(all(r == 'ok' or isinstance(r, Code) for r in results), results)
+            if results[0] == 'ok':
+                deleted += 1
+                self.assertAccountIsGone(uid)
+                self.assertCountIsRight(1)
+            else:  # the new team was first, and the person owns it
+                self.assertEqual(results[::2], [Code.FAILED_PRECONDITION, 'ok'])
+                self.assertNotIn(uid, self.deleted_accounts)
+        self.assertGreater(deleted, 0)
+
+    def test_a_deleted_account_never_owns_a_team(self):
+        for _ in range(15):
+            self.new_team()
+            self.seed(alice='admin', bob='admin')
+            transferred, deleted = self.at_once(
+                ('transfer_team_ownership', 'alice', self.about('bob')),
+                ('delete_account', 'bob', {}))
+            self.assertNotEqual(transferred, deleted)
+            self.assertIn('ok', (transferred, deleted))
+            if deleted == 'ok':
+                self.assertAccountIsGone(self.uid('bob'))
+                self.assertCountIsRight(1)
+            else:
+                self.assertEqual(deleted, Code.FAILED_PRECONDITION)
+                self.assertNotIn(self.uid('bob'), self.deleted_accounts)
+                self.assertCountIsRight(2)
+            self.assertOwnerIsAnAdmin()
+
+    def test_delete_account_and_other_removals_agree(self):
+        for rival in (('leave_team', 'bob', {}),
+                      ('remove_team_member', 'alice', {'userId': 'bob'}),
+                      ('delete_team', 'alice', {'name': '254'})):
+            for _ in range(5):
+                with self.subTest(rival=rival[0]):
+                    self.new_team()
+                    self.seed(alice='admin', bob='member')
+                    name, caller, data = rival
+                    data = {**data, 'teamId': self.team_id}
+                    if 'userId' in data:
+                        data['userId'] = self.uid('bob')
+                    results = self.at_once(('delete_account', 'bob', {}), (name, caller, data))
+                    self.assertEqual(results[0], 'ok')
+                    self.assertTrue(results[1] == 'ok' or isinstance(results[1], Code), results)
+                    self.assertIn(self.uid('bob'), self.deleted_accounts)
+                    self.assertEqual(self.claims[self.uid('bob')], {})
+                    self.assertFalse(self.team.collection('members').document(
+                        self.uid('bob')).get().exists)
+                    if name != 'delete_team':
+                        self.assertCountIsRight(1)
 
     def test_promote_and_remove_at_once_agree(self):
         self.seed(alice='admin', bob='member')

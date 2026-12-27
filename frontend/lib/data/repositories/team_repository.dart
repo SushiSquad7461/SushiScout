@@ -61,18 +61,19 @@ class TeamRepository {
     }
   }
 
-  /// Waits until every saved report has arrived. Call this before a leave: the
-  /// server then refuses each report that this person saved offline, and the
-  /// only copy is lost.
-  Future<void> waitForUploads() async {
+  /// Waits until every saved report has arrived. Call this before a leave or
+  /// before [deleteAccount]: the server then refuses each report that this
+  /// person saved offline, and the only copy is lost. [then] is what the person
+  /// wants to do, for the message.
+  Future<void> waitForUploads({String then = 'leave the team'}) async {
     try {
       await _firestore.waitForPendingWrites().timeout(
         const Duration(seconds: 10),
       );
     } on TimeoutException {
-      throw const AuthException(
+      throw AuthException(
         'Some reports are still waiting to upload. Connect to the internet, '
-        'wait for the upload, then leave the team.',
+        'wait for the upload, then $then.',
       );
     }
   }
@@ -303,6 +304,46 @@ class TeamRepository {
       );
     } on FirebaseFunctionsException catch (e) {
       throw AuthException(e.message ?? "Couldn't delete the team");
+    }
+  }
+
+  /// Deletes the account of the signed-in person for good, via the server-side
+  /// `delete_account` callable. The server refuses a person who owns a team,
+  /// and its message names the team. A second call is safe.
+  ///
+  /// The server takes the name and the email address of the account off the
+  /// reports. [scouterName] is one more name to take off.
+  Future<void> deleteAccount({required String scouterName}) async {
+    try {
+      final callable = _functions.httpsCallable(
+        'delete_account',
+        // As long as the server may take. A team can have many reports.
+        options: HttpsCallableOptions(timeout: const Duration(minutes: 9)),
+      );
+      await traced(
+        'delete_account',
+        'function.call',
+        () => callable.call<dynamic>({'scouterName': scouterName}),
+      );
+    } on FirebaseFunctionsException catch (e) {
+      switch (e.code) {
+        case 'unavailable' || 'deadline-exceeded':
+          rethrow; // userMessageFor explains a bad network
+        case 'not-found' || 'unimplemented':
+          throw const AuthException(
+            "The server can't delete accounts yet. Try again later.",
+          );
+        // The browser and Android send this code without a network too, and the
+        // browser also sends it if the server does not have the function.
+        case 'internal':
+          throw const AuthException(
+            "Couldn't confirm that your account was deleted. Check your "
+            'internet connection and try again. If it still fails, try again '
+            'later.',
+          );
+        default:
+          throw AuthException(e.message ?? "Couldn't delete your account");
+      }
     }
   }
 
