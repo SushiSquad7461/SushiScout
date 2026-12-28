@@ -14,6 +14,7 @@ from firebase_functions import https_fn  # noqa: E402
 from google.api_core.exceptions import (  # noqa: E402
     Aborted, FailedPrecondition, ServiceUnavailable)
 
+from services.sheet_lease import TabLease  # noqa: E402
 from tests.fakes import (  # noqa: E402
     FakeBatch, FakeDocument, FakeFirestore, FakeQuery, FakeTransaction, transactional)
 
@@ -1045,6 +1046,27 @@ class TestDeleteAccount(_MemberManagementCase):
         self.delete(scouterName='Dana')
         self.assertEqual(self.nameOn('removed'), 'Dana')
 
+    def test_a_leave_from_before_the_markers_is_finished(self):
+        """The first leave_team wrote no marker, and left the team in the profile
+        and in the claim. The rules then still take an old token of this person."""
+        del self.db.docs['teams/teamB/members/bob']
+        self.db.docs['teams/teamB']['memberCount'] = 1
+        self.names(('old', 'teamB', 'Bob'), ('other', 'teamB', 'Erin'))
+        self.delete()
+        self.assertGone()
+        self.assertEqual(self.db.docs['teams/teamB/removedMembers/bob']['removedBy'], 'bob')
+        self.assertEqual(self.nameOn('old'), 'Deleted scout')
+        self.assertEqual(self.nameOn('other'), 'Erin')
+
+    def test_an_old_token_does_not_undo_a_removal(self):
+        """The token still names the team for an hour."""
+        old = dict(self.claims['bob'])
+        self.call('remove_team_member', 'alice', {'teamId': 'teamA', 'userId': 'bob'})
+        self.names(('removed', 'teamA', 'Dana'))
+        self.call('delete_account', 'bob', {'scouterName': 'Dana'}, teams=old)
+        self.assertEqual(self.db.docs['teams/teamA/removedMembers/bob']['removedBy'], 'alice')
+        self.assertEqual(self.nameOn('removed'), 'Dana')
+
     def test_a_report_that_arrives_before_the_leave_loses_the_name(self):
         with self.during('_owned_teams', lambda: self.names(('late', 'teamA', 'Bob'))):
             self.delete()
@@ -1272,6 +1294,36 @@ class TestDeleteAccount(_MemberManagementCase):
         self.assertEqual((first['pending']['x'], first['holder']), ('t', 'h'))
         self.assertEqual(set(self.db.docs['sheet_leases/BOOK_e2']['pending']), {'r3'})
         self.assertEqual(self.nameOn('trash'), 'Deleted scout')
+
+    def test_an_export_that_waits_already_keeps_its_mark(self):
+        """An export stops if its mark is gone. If the list replaced the mark, no
+        export would be left for that row."""
+        self.db.docs['teamSettings/teamA'] = {'googleSheetId': 'BOOK'}
+        self.names(('r1', 'teamA', 'Bob'), ('r2', 'teamA', 'Bob'))
+        for report_id in ('r1', 'r2'):
+            self.db.docs[f'matches/{report_id}']['eventId'] = 'teamA_e1'
+        export = TabLease(self.db, 'BOOK', 'e1')
+        with self.during('_get_team_sheet_id', lambda: export.mark('r1')):
+            self.delete()
+        waiting = export.acquire(0, 'r1')
+        self.assertEqual(set(waiting or ()), {'r1', 'r2'})
+
+    def test_an_export_that_marks_its_report_during_the_list(self):
+        self.db.docs['teamSettings/teamA'] = {'googleSheetId': 'BOOK'}
+        self.names(('r1', 'teamA', 'Bob'), ('r2', 'teamA', 'Bob'))
+        for report_id in ('r1', 'r2'):
+            self.db.docs[f'matches/{report_id}']['eventId'] = 'teamA_e1'
+        self.db.docs['sheet_leases/BOOK_e1'] = {'pending': {'x': 't'}}
+        export, real, marks = TabLease(self.db, 'BOOK', 'e1'), TabLease._swap, ['r1']
+
+        def swap(lease, snapshot, fields):
+            if marks:
+                export.mark(marks.pop())
+            return real(lease, snapshot, fields)
+        with patch.object(TabLease, '_swap', swap), patch('services.sheet_lease.time.sleep'):
+            self.delete()
+        self.assertEqual(marks, [])
+        self.assertEqual(set(export.acquire(0, 'r1') or ()), {'x', 'r1', 'r2'})
 
     def test_a_bad_event_id_cannot_stop_the_delete(self):
         """Each member of the team can write one. Firestore refuses a document id

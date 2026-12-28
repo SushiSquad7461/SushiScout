@@ -739,6 +739,25 @@ def _commit_leave(db, team_id: str, member_snap) -> str | None:
     return user_update['currentTeamId']
 
 
+def _finish_old_leave(db, team_id: str, uid: str) -> None:
+    """Finish a leave from before the `removedMembers` markers, for
+    delete_account. That leave deleted the member document only, so the profile
+    and the claim still name the team, and the rules let the person in.
+
+    Call this only for a team that the profile or the token names. The server
+    writes both. With a marker, the person left or was removed since then, and
+    the token is only old."""
+    marker_ref = (db.collection('teams').document(team_id)
+                  .collection('removedMembers').document(uid))
+    if not marker_ref.get().exists:
+        marker_ref.set({'removedAt': firestore.SERVER_TIMESTAMP, 'removedBy': uid})
+    # Last. If this fails, the next call finds the team in the profile again.
+    user_ref = db.collection('users').document(uid)
+    user_snap = user_ref.get()
+    if team_id in ((user_snap.to_dict() or {}).get('teamMemberships') or {}):
+        user_ref.set(_user_without_team(user_snap, team_id), merge=True)
+
+
 def _retry_on_conflict(attempt):
     """Run `attempt`, and run it again if its write precondition fails, or if
     Firestore stops the write because another call locks the same documents.
@@ -984,8 +1003,8 @@ def delete_account(req: https_fn.CallableRequest) -> dict:
         team_ref = db.collection('teams').document(team_id)
         member_snap = team_ref.collection('members').document(uid).get()
         if not member_snap.exists:
-            return
-        if team_ref.get().exists:
+            _finish_old_leave(db, team_id, uid)
+        elif team_ref.get().exists:
             _commit_leave(db, team_id, member_snap)
         else:
             # Somebody deleted the team in the Firebase console, which leaves

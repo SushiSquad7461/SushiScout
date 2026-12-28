@@ -63,8 +63,16 @@ class TabLease:
     def mark_all(self, report_ids) -> None:
         """Ask for the export of many reports. The next export of the tab does
         all of them. Call this after the commit that changes them: an export
-        between the two would write the old data and clear the marks."""
-        self._ref.set({'pending': dict.fromkeys(report_ids, self._token)}, merge=True)
+        between the two would write the old data and clear the marks.
+
+        A report that has a mark keeps it. An export that waits for the lease
+        stops if its own mark is gone, and nobody would then export that row."""
+        def try_once() -> bool:
+            snapshot = self._ref.get()
+            pending = (snapshot.to_dict() or {}).get('pending') or {}
+            return self._swap(snapshot, {
+                'pending': {**dict.fromkeys(report_ids, self._token), **pending}})
+        self._repeat(try_once)
 
     def acquire(self, deadline: float, report_id: Optional[str] = None) -> Optional[Dict[str, str]]:
         """Wait for the lease. Returns the marks of all reports that wait.
@@ -126,12 +134,17 @@ class TabLease:
 
     def _edit(self, change: Callable[[Dict[str, Any]], Dict[str, Any]]) -> None:
         """Apply `change` to the document while we hold the lease."""
-        for _ in range(_EDIT_ATTEMPTS):
+        def try_once() -> bool:
             snapshot = self._ref.get()
             data = snapshot.to_dict() or {}
             if data.get('holder') != self._token:
                 raise LeaseLostError(self._ref.id)
-            if self._swap(snapshot, change(data)):
+            return self._swap(snapshot, change(data))
+        self._repeat(try_once)
+
+    def _repeat(self, try_once: Callable[[], bool]) -> None:
+        for _ in range(_EDIT_ATTEMPTS):
+            if try_once():
                 return
             time.sleep(random.uniform(0, 0.25))  # another report got its mark
         raise Aborted(f"Too much contention on {self._ref.id}")

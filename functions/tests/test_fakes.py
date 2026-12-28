@@ -160,6 +160,8 @@ class FirestoreContract:
         self.docs.document('x' * 1500).set({'n': 1})
         with self.assertRaises(InvalidArgument):
             self.docs.document('x' * 1501).set({'n': 1})
+        with self.assertRaises(InvalidArgument):
+            self.docs.document('x' * 1501).create({'n': 1})
 
     def test_queries(self):
         for doc_id, team in (('a', 't1'), ('b', 't2'), ('c', 't1')):
