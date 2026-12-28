@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:firebase_auth/firebase_auth.dart';
@@ -5,6 +6,8 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb, mapEquals;
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'apple_browser_sign_in.dart';
+import 'apple_sign_in_config.dart';
 import 'auth_exceptions.dart';
 import '../../data/models/user_profile.dart';
 
@@ -16,13 +19,19 @@ class AuthService {
   final FirebaseAuth _auth;
   final GoogleSignIn? _googleSignIn;
   final FirebaseFirestore _firestore;
+  final AppleFlow? _appleFlow;
+  final AppleBrowserSignIn _appleBrowser;
 
   AuthService({
     FirebaseAuth? auth,
     GoogleSignIn? googleSignIn,
     FirebaseFirestore? firestore,
+    AppleFlow? appleFlow,
+    AppleBrowserSignIn? appleBrowser,
   })  : _auth = auth ?? FirebaseAuth.instance,
         _googleSignIn = googleSignIn,
+        _appleFlow = appleFlow,
+        _appleBrowser = appleBrowser ?? AppleBrowserSignIn(),
         _firestore = firestore ?? FirebaseFirestore.instance;
 
   Stream<User?> get authStateChanges => _auth.authStateChanges();
@@ -57,6 +66,10 @@ class AuthService {
       
       return userCredential;
     } on FirebaseAuthException catch (e) {
+      // Apple took over the account of a school address, for example.
+      if (isAppleSignInSupported && _otherSignInCodes.contains(e.code)) {
+        throw const AuthExceptionOtherSignIn();
+      }
       throw AuthException(_getAuthErrorMessage(e.code), code: e.code);
     } catch (e) {
       if (e is AuthException) rethrow;
@@ -69,14 +82,179 @@ class AuthService {
     await _googleSignIn?.signOut();
   }
 
-  Future<void> _ensureUserDocument(User user) async {
+  bool get isAppleSignInSupported => _appleFlow != null;
+
+  static AppleAuthProvider _appleProvider() =>
+      AppleAuthProvider().addScope('email').addScope('name');
+
+  /// Throws [AppleSignInCancelled] if the person cancels.
+  ///
+  /// In a browser, this leaves the page. [finishAppleRedirect] does the rest
+  /// when the page comes back.
+  Future<void> signInWithApple() async {
+    if (_applePluginIsStuck) {
+      throw const AuthException(
+        'Close SushiScout and open it again. Then sign in with Apple.',
+      );
+    }
+    await _guardApple(() async {
+      switch (_appleFlow) {
+        case null:
+          throw const AuthException(
+            'Sign in with Apple does not work on this device',
+          );
+        case AppleFlow.plugin:
+          final result = await _auth.signInWithProvider(_appleProvider());
+          await _ensureUserDocument(result.user!);
+        case AppleFlow.redirect:
+          await _auth
+              .signInWithRedirect(_appleProvider())
+              // The page is still here, so the person came back without an
+              // answer. An installed web app can keep the page alive.
+              .timeout(
+                const Duration(seconds: 30),
+                onTimeout: () => throw const AppleSignInCancelled(),
+              );
+        case AppleFlow.browser:
+          await _signInWithAppleInBrowser();
+      }
+    });
+  }
+
+  Future<void> _signInWithAppleInBrowser() async {
+    final answer = await _appleBrowser.signIn();
+    // Not `AppleAuthProvider.credentialWithIDToken`: the Windows plugin does
+    // not know its sign-in method, and sends an empty credential.
+    final result = await _auth
+        .signInWithCredential(
+          OAuthProvider('apple.com').credential(
+            idToken: answer.idToken,
+            rawNonce: answer.rawNonce,
+          ),
+        )
+        .timeout(_answerLimit);
+    final user = result.user!;
+    final name = answer.name;
+    if (name != null && (user.displayName ?? '').isEmpty) {
+      try {
+        // The list of the team members shows this one.
+        await user.updateDisplayName(name).timeout(_answerLimit);
+      } catch (_) {
+        // The person is signed in, and the profile below has the name.
+      }
+    }
+    await _ensureUserDocument(user, name: name);
+  }
+
+  /// Ends the wait for the browser on Windows.
+  void cancelAppleSignIn() => _appleBrowser.cancel();
+
+  /// Call this at each start of the web app. Does nothing if the page does not
+  /// come back from Apple.
+  Future<void> finishAppleRedirect() async {
+    if (_appleFlow != AppleFlow.redirect) return;
+    try {
+      await _guardApple(() async {
+        final user = (await _auth.getRedirectResult()).user;
+        if (user != null) await _ensureUserDocument(user);
+      });
+    } on AppleSignInCancelled {
+      // The sign-in screen is open.
+    }
+  }
+
+  static const _appleCancelCodes = {
+    'canceled', // iOS and macOS
+    'web-context-canceled', // Android
+    'user-cancelled',
+    'redirect-cancelled-by-user',
+    'popup-closed-by-user',
+  };
+
+  static const _otherSignInCodes = {
+    'account-exists-with-different-credential',
+    'account-exists-with-different-credentials', // Windows
+    'email-already-in-use',
+  };
+
+  /// Gives each failure a plain message. The error of Firebase can hold the
+  /// token and the email address, so it goes no further than this.
+  Future<void> _guardApple(Future<void> Function() signIn) async {
+    try {
+      await signIn();
+    } on AuthException {
+      rethrow;
+    } on TimeoutException {
+      throw const AuthExceptionNetworkError();
+    } on FirebaseAuthException catch (e) {
+      if (_appleCancelCodes.contains(e.code)) {
+        throw const AppleSignInCancelled();
+      }
+      if (_otherSignInCodes.contains(e.code)) {
+        throw const AuthExceptionOtherSignIn();
+      }
+      throw AuthException(_getAuthErrorMessage(e.code), code: e.code);
+    } on FirebaseException catch (e) {
+      // Firestore, for the profile.
+      if (e.code == 'unavailable') throw const AuthExceptionNetworkError();
+      throw const AuthException("Couldn't sign in with Apple. Try again.");
+    } catch (_) {
+      throw const AuthException("Couldn't sign in with Apple. Try again.");
+    }
+  }
+
+  /// After a check that did not finish, the plugin for iOS and macOS takes the
+  /// next sign-in for the same check. With nobody signed in, it never answers.
+  bool _applePluginIsStuck = false;
+
+  /// Takes back the access that this person gave SushiScout to their Apple
+  /// account. Apple needs this before the account is deleted. Does nothing for a
+  /// person who never used Apple.
+  ///
+  /// Apple needs a new code for this, so the person signs in with Apple again.
+  /// Throws [AppleRevokeFailed] if that does not work. The plugins for Windows
+  /// and the web cannot do it.
+  Future<void> revokeAppleAccess() async {
+    final user = _auth.currentUser;
+    if (user == null) return;
+    // Not `providerData`: that list is empty on Windows.
+    final claims = _claimsOf(await user.getIdTokenResult());
+    final identities = (claims['firebase'] as Map?)?['identities'] as Map?;
+    if (identities == null || !identities.containsKey('apple.com')) return;
+
+    final isApple = defaultTargetPlatform == TargetPlatform.iOS ||
+        defaultTargetPlatform == TargetPlatform.macOS;
+    if (kIsWeb ||
+        !(isApple || defaultTargetPlatform == TargetPlatform.android)) {
+      throw const AppleRevokeFailed();
+    }
+    _applePluginIsStuck = isApple;
+    try {
+      final result = await user.reauthenticateWithProvider(_appleProvider());
+      _applePluginIsStuck = false;
+      final secret = isApple
+          ? result.additionalUserInfo?.authorizationCode
+          : result.credential?.accessToken;
+      if (secret == null) throw const AppleRevokeFailed();
+      await (isApple
+              ? _auth.revokeTokenWithAuthorizationCode(secret)
+              : _auth.revokeAccessToken(secret))
+          .timeout(_answerLimit);
+    } catch (_) {
+      throw const AppleRevokeFailed();
+    }
+  }
+
+  /// [name] is for a sign-in that gives Firebase no name.
+  Future<void> _ensureUserDocument(User user, {String? name}) async {
     final userRef = _firestore.collection('users').doc(user.uid);
     final doc = await userRef.get();
 
     if (!doc.exists) {
+      final known = user.displayName ?? '';
       await userRef.set({
         'email': user.email ?? '',
-        'displayName': user.displayName,
+        'displayName': known.isEmpty ? name ?? user.displayName : known,
         'teamMemberships': {},
         'createdAt': Timestamp.fromDate(DateTime.now()),
         'lastLoginAt': Timestamp.fromDate(DateTime.now()),

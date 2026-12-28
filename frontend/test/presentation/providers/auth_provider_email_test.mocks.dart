@@ -60,6 +60,15 @@ class MockAuthService extends _i1.Mock implements _i4.AuthService {
           as bool);
 
   @override
+  bool get isAppleSignInSupported =>
+      (super.noSuchMethod(
+            Invocation.getter(#isAppleSignInSupported),
+            returnValue: false,
+            returnValueForMissingStub: false,
+          )
+          as bool);
+
+  @override
   _i5.Future<_i2.UserCredential> signInWithGoogle() =>
       (super.noSuchMethod(
             Invocation.method(#signInWithGoogle, []),
@@ -82,6 +91,39 @@ class MockAuthService extends _i1.Mock implements _i4.AuthService {
   _i5.Future<void> signOut() =>
       (super.noSuchMethod(
             Invocation.method(#signOut, []),
+            returnValue: _i5.Future<void>.value(),
+            returnValueForMissingStub: _i5.Future<void>.value(),
+          )
+          as _i5.Future<void>);
+
+  @override
+  _i5.Future<void> signInWithApple() =>
+      (super.noSuchMethod(
+            Invocation.method(#signInWithApple, []),
+            returnValue: _i5.Future<void>.value(),
+            returnValueForMissingStub: _i5.Future<void>.value(),
+          )
+          as _i5.Future<void>);
+
+  @override
+  void cancelAppleSignIn() => super.noSuchMethod(
+    Invocation.method(#cancelAppleSignIn, []),
+    returnValueForMissingStub: null,
+  );
+
+  @override
+  _i5.Future<void> finishAppleRedirect() =>
+      (super.noSuchMethod(
+            Invocation.method(#finishAppleRedirect, []),
+            returnValue: _i5.Future<void>.value(),
+            returnValueForMissingStub: _i5.Future<void>.value(),
+          )
+          as _i5.Future<void>);
+
+  @override
+  _i5.Future<void> revokeAppleAccess() =>
+      (super.noSuchMethod(
+            Invocation.method(#revokeAppleAccess, []),
             returnValue: _i5.Future<void>.value(),
             returnValueForMissingStub: _i5.Future<void>.value(),
           )

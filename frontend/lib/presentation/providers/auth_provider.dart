@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:google_sign_in/google_sign_in.dart';
+import '../../core/auth/apple_sign_in_config.dart';
 import '../../core/auth/auth_service.dart';
 import '../../core/auth/auth_state.dart';
 import '../../core/auth/auth_exceptions.dart';
@@ -15,6 +16,9 @@ import '../../data/repositories/auth_repository.dart';
 import '../../data/repositories/rejected_writes.dart';
 import '../../data/repositories/team_repository.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+
+/// How this device signs in with Apple, or null if it does not.
+final appleFlowProvider = Provider<AppleFlow?>((ref) => appleFlow);
 
 final authServiceProvider = Provider<AuthService>((ref) {
   GoogleSignIn? googleSignIn;
@@ -42,7 +46,10 @@ final authServiceProvider = Provider<AuthService>((ref) {
     );
   }
 
-  return AuthService(googleSignIn: googleSignIn);
+  return AuthService(
+    googleSignIn: googleSignIn,
+    appleFlow: ref.watch(appleFlowProvider),
+  );
 });
 
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
@@ -78,11 +85,38 @@ class AuthNotifier extends Notifier<AuthState> {
     _authSub?.cancel();
     _authSub = authRepo.authStateChanges.listen((User? user) async {
       if (user == null) {
-        state = const AuthState(status: AuthStatus.unauthenticated);
+        _showSignedOut();
       } else {
         await _loadUserProfile();
       }
     });
+    if (ref.read(appleFlowProvider) == AppleFlow.redirect) {
+      unawaited(_finishAppleRedirect());
+    }
+  }
+
+  /// Why the sign-in on the page of Apple failed, until the login screen shows
+  /// it.
+  String? _redirectError;
+
+  void _showSignedOut() {
+    state = _redirectError == null
+        ? const AuthState(status: AuthStatus.unauthenticated)
+        : AuthState(status: AuthStatus.error, errorMessage: _redirectError);
+    _redirectError = null;
+  }
+
+  /// The web app starts again when the page comes back from Apple. The event of
+  /// the sign-in comes by itself, but a refusal does not.
+  Future<void> _finishAppleRedirect() async {
+    try {
+      await ref.read(authServiceProvider).finishAppleRedirect();
+    } on AuthException catch (e) {
+      if (!ref.mounted) return;
+      _redirectError = userMessageFor(e);
+      // Before the first event, the event shows it.
+      if (state.status == AuthStatus.unauthenticated) _showSignedOut();
+    }
   }
 
   /// Reads the profile again after a slow start without a network. The first
@@ -229,6 +263,33 @@ class AuthNotifier extends Notifier<AuthState> {
       );
     }
   }
+
+  /// Not "loading" during the sign-in, as with an email address: the login
+  /// screen has the cancel button for Windows.
+  Future<void> signInWithApple() async {
+    final loadsBefore = _profileLoads;
+    state = const AuthState(status: AuthStatus.unauthenticated);
+
+    try {
+      await ref.read(authServiceProvider).signInWithApple();
+      if (state.status == AuthStatus.unauthenticated) {
+        state = state.copyWith(status: AuthStatus.loading);
+      }
+      await _loadIfNoAuthEvent(loadsBefore);
+    } on AppleSignInCancelled {
+      // Not an error. The login screen is open.
+    } catch (e) {
+      // The sign-in worked, and a later step failed. Keep the app open.
+      if (state.userId != null) return;
+      state = AuthState(
+        status: AuthStatus.error,
+        errorMessage: userMessageFor(e),
+      );
+    }
+  }
+
+  /// Ends the wait for the browser on Windows.
+  void cancelAppleSignIn() => ref.read(authServiceProvider).cancelAppleSignIn();
 
   Future<void> signInWithEmailAndPassword(String email, String password) async {
     final loadsBefore = _profileLoads;

@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/core/auth/apple_sign_in_config.dart';
 import 'package:frontend/core/auth/auth_exceptions.dart';
 import 'package:frontend/core/auth/auth_state.dart';
 import 'package:frontend/presentation/providers/auth_provider.dart';
 import 'package:frontend/presentation/screens/auth/login_screen.dart';
+import 'package:frontend/presentation/widgets/apple_sign_in_button.dart';
 
 const _signedOut = AuthState(status: AuthStatus.unauthenticated);
 
@@ -16,6 +20,9 @@ class _TestAuthNotifier extends AuthNotifier {
   final resets = <String>[];
   final signIns = <(String, String)>[];
   int googleSignIns = 0;
+  int appleSignIns = 0;
+  int appleCancels = 0;
+  Completer<void> appleAnswer = Completer();
 
   @override
   AuthState build() => initial;
@@ -33,6 +40,18 @@ class _TestAuthNotifier extends AuthNotifier {
 
   @override
   Future<void> signInWithGoogle() async => googleSignIns++;
+
+  @override
+  Future<void> signInWithApple() {
+    appleSignIns++;
+    return appleAnswer.future;
+  }
+
+  @override
+  void cancelAppleSignIn() {
+    appleCancels++;
+    appleAnswer.complete();
+  }
 }
 
 void main() {
@@ -46,11 +65,16 @@ void main() {
     WidgetTester tester, {
     AuthState state = _signedOut,
     Object? resetError,
+    AppleFlow? apple,
   }) async {
     final notifier = _TestAuthNotifier(initial: state, resetError: resetError);
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [authProvider.overrideWith(() => notifier)],
+        overrides: [
+          authProvider.overrideWith(() => notifier),
+          // Null is the default of the app: the switch is off.
+          if (apple != null) appleFlowProvider.overrideWithValue(apple),
+        ],
         child: const MaterialApp(home: LoginScreen()),
       ),
     );
@@ -214,6 +238,111 @@ void main() {
         findsOneWidget,
       );
     }, variant: desktop);
+  });
+
+  group('Sign in with Apple', () {
+    const label = 'Sign in with Apple';
+    final button = find.byType(AppleSignInButton);
+
+    testWidgets(
+      'does not show while the switch is off',
+      variant: TargetPlatformVariant.all(),
+      (tester) async {
+        await pump(tester);
+        expect(button, findsNothing);
+        expect(find.textContaining(RegExp('apple', caseSensitive: false)),
+            findsNothing);
+      },
+    );
+
+    testWidgets('is next to Google on a phone', variant: phone, (tester) async {
+      final notifier = await pump(tester, apple: AppleFlow.plugin);
+      final google = find.widgetWithText(FilledButton, 'sign in with google');
+      // Apple: no smaller than the other buttons.
+      expect(tester.getSize(button), tester.getSize(google));
+
+      await tap(tester, label);
+      expect(notifier.appleSignIns, 1);
+      // A second sign-in could end the session of the first.
+      await tap(tester, label);
+      await tap(tester, 'sign in with google');
+      expect(notifier.appleSignIns, 1);
+      expect(notifier.googleSignIns, 0);
+      // Only the browser of a computer can stay open without an answer.
+      expect(find.text('cancel'), findsNothing);
+
+      notifier.appleAnswer.complete();
+      await tester.pump();
+      await tap(tester, 'sign in with google');
+      expect(notifier.googleSignIns, 1);
+    });
+
+    testWidgets('is next to the form on a computer', variant: desktop, (
+      tester,
+    ) async {
+      final notifier = await pump(tester, apple: AppleFlow.browser);
+      expect(
+        tester.getSize(button),
+        tester.getSize(find.widgetWithText(FilledButton, 'Sign In')),
+      );
+      expect(find.textContaining('with apple here'), findsOneWidget);
+      await tester.enterText(email, 'scout@example.com');
+
+      // The email form is empty or wrong, and Apple does not need it.
+      await tap(tester, label);
+      expect(notifier.appleSignIns, 1);
+      expect(find.textContaining('in your browser'), findsOneWidget);
+      await tap(tester, 'Sign In');
+      expect(notifier.signIns, isEmpty);
+
+      await tap(tester, 'cancel');
+      expect(notifier.appleCancels, 1);
+      expect(find.textContaining('in your browser'), findsNothing);
+      expect(find.text('scout@example.com'), findsOneWidget);
+    });
+
+    // Apple allows only this title, in black on white here.
+    testWidgets('keeps the rules of Apple for the button', (tester) async {
+      await pump(tester, apple: AppleFlow.plugin);
+      final style = tester
+          .widget<FilledButton>(
+            find.descendant(of: button, matching: find.byType(FilledButton)),
+          )
+          .style!;
+      expect(style.backgroundColor!.resolve({}), Colors.white);
+      expect(style.foregroundColor!.resolve({}), Colors.black);
+      expect(
+        find.descendant(of: button, matching: find.byType(Image)),
+        findsOneWidget,
+      );
+    }, variant: phone);
+
+    for (final size in const [Size(360, 640), Size(390, 664)]) {
+      testWidgets(
+        'needs no scrolling at ${size.width}x${size.height}',
+        variant: phone,
+        (tester) async {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          await pump(tester, apple: AppleFlow.redirect);
+          final rect = tester.getRect(button);
+          expect(rect.bottom, lessThanOrEqualTo(size.height));
+        },
+      );
+    }
+
+    testWidgets('fits a small screen with large text', variant: phone, (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 480);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      await pump(tester, apple: AppleFlow.redirect);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   for (final size in const [Size(360, 560), Size(390, 664), Size(320, 480)]) {

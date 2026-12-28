@@ -76,3 +76,25 @@ class AuthExceptionTooManyAttempts extends AuthException {
   const AuthExceptionTooManyAttempts()
       : super('Too many failed attempts. Please try again later');
 }
+
+/// The person closed the window or the page of Apple. Do not show an error.
+class AppleSignInCancelled extends AuthException {
+  const AppleSignInCancelled() : super('Sign in cancelled');
+}
+
+/// Firebase could not prove that the two accounts are of one person. The app must
+/// not join them because of the address.
+class AuthExceptionOtherSignIn extends AuthException {
+  const AuthExceptionOtherSignIn()
+      : super(
+          'An account with this email address already exists. Sign in the way '
+          'that you did before.',
+        );
+}
+
+/// The app still has access to the Apple account of the person. The account can
+/// be deleted anyway, and the person can remove the access.
+class AppleRevokeFailed extends AuthException {
+  const AppleRevokeFailed()
+      : super('SushiScout could not remove its access to your Apple account');
+}

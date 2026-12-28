@@ -2,11 +2,13 @@ import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/auth/apple_sign_in_config.dart';
 import '../../../core/auth/auth_exceptions.dart';
 import '../../../core/auth/auth_state.dart';
 import '../../providers/auth_provider.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/team_brand.dart';
+import '../../widgets/apple_sign_in_button.dart';
 import '../../widgets/brand_mascot.dart';
 import '../../widgets/color_bar.dart';
 import '../../widgets/privacy_policy_link.dart';
@@ -37,6 +39,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   bool _isLoading = false;
   bool _obscurePassword = true;
+  bool _waitsForApple = false;
 
   bool get _isDesktop =>
       !kIsWeb &&
@@ -54,6 +57,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authProvider);
+    final appleFlow = ref.watch(appleFlowProvider);
+    final isBusy = _isLoading || _waitsForApple;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final brand = BrandScope.of(context);
@@ -237,7 +242,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 Align(
                                   alignment: Alignment.centerRight,
                                   child: TextButton(
-                                    onPressed: _isLoading
+                                    onPressed: isBusy
                                         ? null
                                         : () => _sendPasswordReset(context),
                                     style: TextButton.styleFrom(
@@ -251,7 +256,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                   width: double.infinity,
                                   height: 60,
                                   child: FilledButton(
-                                    onPressed: _isLoading ? null : _signIn,
+                                    onPressed: isBusy ? null : _signIn,
                                     style: FilledButton.styleFrom(
                                       backgroundColor: onInk,
                                       foregroundColor: ink,
@@ -274,7 +279,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                   height: 60,
                                   child: FilledButton(
                                     onPressed:
-                                        authState.status == AuthStatus.loading
+                                        isBusy ||
+                                            authState.status ==
+                                                AuthStatus.loading
                                         ? null
                                         : () => ref
                                               .read(authProvider.notifier)
@@ -309,11 +316,27 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 ),
                               ],
 
+                              if (appleFlow != null) ...[
+                                const SizedBox(height: AppTheme.spacingMd),
+                                AppleSignInButton(
+                                  onPressed:
+                                      isBusy ||
+                                          authState.status == AuthStatus.loading
+                                      ? null
+                                      : _signInWithApple,
+                                ),
+                                if (_waitsForApple &&
+                                    appleFlow == AppleFlow.browser)
+                                  _browserHint(brand),
+                              ],
+
                               const SizedBox(height: AppTheme.spacingLg),
 
                               Text(
                                 _isDesktop
-                                    ? 'first time? sign in on mobile/web with google first'
+                                    ? appleFlow == null
+                                          ? 'first time? sign in on mobile/web with google first'
+                                          : 'first time? sign in with apple here, or on mobile/web with google'
                                     : 'sign-in is required for team data',
                                 style: AppTheme.helper(
                                   brand,
@@ -372,10 +395,38 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     );
   }
 
+  /// Without a cancel, a person who closes the browser tab waits for minutes.
+  Widget _browserHint(TeamBrand brand) {
+    return Padding(
+      padding: const EdgeInsets.only(top: AppTheme.spacingSm),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'finish the sign-in in your browser',
+              style: AppTheme.helper(brand, color: brand.neutralOnInk),
+            ),
+          ),
+          TextButton(
+            onPressed: ref.read(authProvider.notifier).cancelAppleSignIn,
+            style: TextButton.styleFrom(foregroundColor: brand.accentHighlight),
+            child: const Text('cancel'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _signInWithApple() async {
+    setState(() => _waitsForApple = true);
+    await ref.read(authProvider.notifier).signInWithApple();
+    if (mounted) setState(() => _waitsForApple = false);
+  }
+
   Future<void> _signIn() async {
     // Enter in the password field also comes here, and the form stays open
     // during a sign-in. A second one could end the session of the first.
-    if (_isLoading) return;
+    if (_isLoading || _waitsForApple) return;
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
