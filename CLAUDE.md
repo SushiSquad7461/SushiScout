@@ -706,6 +706,10 @@ Keep these rules for the build time:
   each build extracts the whole Firebase C++ SDK (7 GB). If a new Firebase
   plugin fails to link on Windows, add its library to that script.
 - The Windows jobs do not cache Flutter. The restore is slower than a clone.
+- The `ios` and `macos` jobs cache only the Swift packages. Do not cache Flutter
+  there. It uses 2 GB of the cache space that the Android build needs.
+- The `ios` and `macos` jobs use Intel runners. In December 2026, GitHub had too few
+  arm64 runners, and canceled jobs that waited for 15 minutes.
 - Do not add a cache to `release.yml`. A changed cache
   could then change an app that people install.
 - In `release.yml`, the tests run in a separate `test` job.

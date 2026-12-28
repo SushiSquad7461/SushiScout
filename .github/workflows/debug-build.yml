@@ -118,7 +118,13 @@ jobs:
         with:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
+      # Only the Swift packages have a cache. Flutter for macOS uses 2 GB, and the
+      # caches of one repository share a limited space.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: swiftpm-${{ hashFiles('frontend/ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'frontend/macos/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: swiftpm-
       - run: xcodebuild -version
       - run: flutter pub get
       - run: flutter build ios --debug --no-codesign
@@ -149,7 +155,11 @@ jobs:
         with:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: swiftpm-${{ hashFiles('frontend/ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'frontend/macos/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: swiftpm-
       - run: xcodebuild -version
       - run: flutter pub get
       - run: flutter build macos --debug
