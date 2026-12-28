@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/core/auth/apple_sign_in_config.dart';
@@ -260,6 +261,9 @@ void main() {
       final google = find.widgetWithText(FilledButton, 'sign in with google');
       // Apple: no smaller than the other buttons.
       expect(tester.getSize(button), tester.getSize(google));
+      TextStyle styleOf(String text) =>
+          tester.renderObject<RenderParagraph>(find.text(text)).text.style!;
+      expect(styleOf(label), styleOf('sign in with google'));
 
       await tap(tester, label);
       expect(notifier.appleSignIns, 1);
