@@ -106,6 +106,24 @@ void main() {
     expect(find.textContaining('not saved'), findsNothing);
   });
 
+  // The server keeps the name there on purpose: the person picks the name, so
+  // they could take the name of a teammate off the reports.
+  testWidgets('says that a team that removed the person keeps the name', (
+    tester,
+  ) async {
+    await open(tester, name: 'Dana', teamId: null);
+    await openDialog(tester);
+    expect(find.textContaining('teams that you were in'), findsNothing);
+    expect(find.textContaining('and the teams that you left'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'my name'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('If a team removed you, your name stays'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('privacy policy'), findsOneWidget);
+  });
+
   // A team can share a tablet, and the name can be of another scout.
   testWidgets('shows the name of the device that it takes off', (tester) async {
     await open(tester, name: ' Dana ');

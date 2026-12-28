@@ -55,6 +55,9 @@ class _DeleteAccountButtonState extends ConsumerState<DeleteAccountButton> {
           'If you own a team, transfer or delete it first.',
           'Your reports stay with your teams, but without your name. Reports '
               'that still wait on your other devices are lost.',
+          // The person picks the name, so the server does not change these.
+          'If a team removed you, your name stays on its reports. The privacy '
+              'policy says how to ask us to remove it.',
         ].join('\n\n'),
         word: 'delete',
         fieldLabel: 'type delete',
@@ -98,7 +101,7 @@ class _DeleteAccountButtonState extends ConsumerState<DeleteAccountButton> {
       scrollable: true,
       content: const Text(
         'This device uses that name for new reports. If it is yours, it is '
-        'removed from the reports of the teams that you were in.',
+        'removed from the reports of your teams and the teams that you left.',
       ),
       actions: [
         TextButton(
