@@ -103,9 +103,10 @@ jobs:
 
   # These two jobs check that the Apple apps compile. The apps have no signature,
   # so an iPhone cannot install them. App Store uploads need Xcode 26 or later,
-  # and the macos-26 image has it.
+  # and the macos-26 images have it. In December 2026, GitHub had too few arm64
+  # runners, and canceled jobs that waited for 15 minutes. So these jobs use Intel.
   ios:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     defaults:
       run:
         working-directory: frontend
@@ -136,7 +137,7 @@ jobs:
           if-no-files-found: error
 
   macos:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     defaults:
       run:
         working-directory: frontend
