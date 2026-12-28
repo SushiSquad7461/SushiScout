@@ -13,14 +13,17 @@ with patch('firebase_admin.initialize_app'):
 
 RANDOM = 'aZ09-_' * 7 + 'x'  # 43 characters, as 32 random bytes in base64url
 APPLE = 'https://appleid.apple.com'
+WINDOWS = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+           '(KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36')
 
 
 def _call(state=None, *, method='POST', origin=APPLE, body=None, query='',
-          content_type='application/x-www-form-urlencoded'):
+          agent=WINDOWS, content_type='application/x-www-form-urlencoded'):
     if body is None:
         body = urlencode({'state': state, 'code': 'secret-code', 'id_token': 'secret-token',
                           'user': '{"email":"scout@example.com"}'})
-    headers = {} if origin is None else {'Origin': origin}
+    headers = {name: value for name, value in (('Origin', origin), ('User-Agent', agent))
+               if value is not None}
     environ = EnvironBuilder(method=method, data=body, headers=headers, query_string=query,
                              content_type=content_type).get_environ()
     return main.apple_sign_in_callback(Request(environ))
@@ -50,7 +53,7 @@ class TestAppleSignInCallback(unittest.TestCase):
         self.assertEqual(_call(body=body).headers['Location'], 'http://127.0.0.1:50123/')
 
     def test_only_a_port_of_this_computer_can_be_the_target(self):
-        for port in ('1024', '49152', '65535'):
+        for port in ('49152', '50123', '65535'):
             with self.subTest(port=port):
                 target = urlsplit(_call(f'{port}.{RANDOM}').headers['Location'])
                 self.assertEqual((target.scheme, target.netloc, target.path, target.query),
@@ -59,7 +62,7 @@ class TestAppleSignInCallback(unittest.TestCase):
     def test_any_other_state_is_refused(self):
         for state in (
                 '', RANDOM, '50123', '50123.', f'.{RANDOM}',
-                f'80.{RANDOM}', f'1023.{RANDOM}', f'65536.{RANDOM}', f'99999.{RANDOM}',
+                f'80.{RANDOM}', f'1024.{RANDOM}', f'8080.{RANDOM}', f'49151.{RANDOM}', f'65536.{RANDOM}', f'99999.{RANDOM}',
                 f'050123.{RANDOM}', f'0443.{RANDOM}', f'-5012.{RANDOM}', f'+5012.{RANDOM}',
                 f'５０１２３.{RANDOM}',  # full-width digits
                 f'50123.{RANDOM}\n', f'\n50123.{RANDOM}', f'50123.{RANDOM}\r\nX-Evil: 1',
@@ -94,6 +97,26 @@ class TestAppleSignInCallback(unittest.TestCase):
                        'https://evil.example/.apple.com', 'https://appleid.apple.com:8443', ''):
             with self.subTest(origin=origin):
                 self.assertRefused(_call(good, origin=origin), 403)
+
+    # Only the Windows app uses this function. A phone keeps its apps apart, and
+    # an app there could otherwise wait on a port for the answer.
+    def test_only_windows_is_accepted(self):
+        good = f'50123.{RANDOM}'
+        for agent in (WINDOWS, WINDOWS + ' Edg/142.0.0.0',
+                      'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:145.0) Gecko/20100101 Firefox/145.0'):
+            with self.subTest(agent=agent):
+                self.assertEqual(_call(good, agent=agent).status_code, 307)
+        for agent in (
+                None, '', 'curl/8.0', 'Windows',
+                'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36',
+                'Mozilla/5.0 (Linux; Android 10; Windows NT 10.0) Chrome/142.0.0.0',
+                'Mozilla/5.0 (Windows Phone 10.0; Android 6.0.1; Microsoft; Lumia 950) Mobile Edge/15',
+                'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) Version/26.0 Mobile/15E148 Safari/604.1',
+                'Mozilla/5.0 (iPad; CPU OS 18_7 like Mac OS X) Version/26.0 Mobile/15E148 Safari/604.1',
+                'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/26.0 Safari/605.1.15',
+                'Mozilla/5.0 (X11; Linux x86_64) Chrome/142.0.0.0 Safari/537.36'):
+            with self.subTest(agent=agent):
+                self.assertRefused(_call(good, agent=agent), 403)
 
     def test_it_stores_and_logs_nothing(self):
         no_work = AssertionError('the function did some work')
