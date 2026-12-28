@@ -272,12 +272,15 @@ these rules:
   2. It looks for owned teams. A look before the mark is not safe, because a
      transfer can commit between the two.
   3. It leaves each team, as `leave_team` does. The `removedMembers` markers stay,
-     and they refuse the reports of an old token.
+     and they refuse the reports of an old token. The first `leave_team` wrote no
+     marker and left the team in the profile. `_finish_old_leave` finishes such a
+     leave, so that step 4 finds that team too.
   4. It clears the claim, and takes the name of the person off the reports
      (`_remove_names_from_reports`). Before step 3, an old token could add the
      name again. `on_match_written` then changes the rows in the sheet. It also
      lists the reports in `sheet_leases`, so a lost event loses no row. A failure
-     of that list must not stop the delete.
+     of that list must not stop the delete. The list must not replace the mark of
+     a report (`TabLease.mark_all`). An export that waits stops if its mark is gone.
   5. It deletes the profile, and deletes the Auth account last.
 
   Only one call at a time can hold the mark, and only that call can take it back.
@@ -289,7 +292,8 @@ these rules:
   it, and `create_team`, `join_team`, and `transfer_team_ownership` delete it if
   the account still exists (`_clear_expired_mark`). The rules ignore a mark after
   70 minutes, because no token from before the delete is valid then. Keep both
-  times longer than the timeout of the function.
+  times longer than the timeout of the function. If the rules refuse the profile,
+  the sign-in must still open the team screen. The person can delete again there.
 
   If a step fails and the account still exists, the call takes the mark back, and
   the person can try again or keep the account. The reports stay with the team, and "Deleted scout" replaces the
@@ -646,13 +650,13 @@ or fewer.
 ## Testing
 
 - Run `flutter test` from `frontend/` to run the full Dart suite
-  (currently 977 tests). The repository tests use `fake_cloud_firestore`.
+  (currently 980 tests). The repository tests use `fake_cloud_firestore`.
 - `flutter test` skips `test/core/web_error_text_web_test.dart`, because it
   needs a browser. CI runs it. To run it yourself, use this command from
   `frontend/`: `dart run test:test -p chrome
   test/core/web_error_text_web_test.dart`.
 - Run `./venv/bin/python -m pytest tests/` from `functions/` to run the
-  Python suite (currently 381 tests). Thirty-four of these tests need the
+  Python suite (currently 386 tests). Thirty-five of these tests need the
   Firestore emulator, and pytest skips them without it. They make calls
   overlap, which the in-memory fakes cannot do. CI runs them in the
   `firestore-rules-test` job. After you change a membership callable or the
