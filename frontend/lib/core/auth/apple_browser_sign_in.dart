@@ -41,14 +41,20 @@ class AppleBrowserSignIn {
   AppleBrowserSignIn({
     Future<bool> Function(Uri url)? openPage,
     Duration limit = const Duration(minutes: 5),
+    Duration readLimit = const Duration(seconds: 10),
+    int Function() nextPort = _randomPort,
   }) : _openPage = openPage ?? _openInBrowser,
-       _limit = limit;
+       _limit = limit,
+       _readLimit = readLimit,
+       _nextPort = nextPort;
 
   /// More than Apple ever sends.
   static const _maxFormBytes = 64 * 1024;
 
   final Future<bool> Function(Uri url) _openPage;
   final Duration _limit;
+  final Duration _readLimit;
+  final int Function() _nextPort;
   Completer<AppleBrowserResult>? _running;
 
   static Future<bool> _openInBrowser(Uri url) =>
@@ -59,6 +65,24 @@ class AppleBrowserSignIn {
     final random = Random.secure();
     final bytes = List.generate(32, (_) => random.nextInt(256));
     return base64Url.encode(bytes).replaceAll('=', '');
+  }
+
+  /// The function accepts only this range, which no fixed program uses.
+  static int _randomPort() => 49152 + Random.secure().nextInt(65536 - 49152);
+
+  /// Windows keeps some ports of the range for itself, and programs use others.
+  Future<HttpServer> _listen() async {
+    for (var i = 0; i < 50; i++) {
+      try {
+        return await HttpServer.bind(
+          InternetAddress.loopbackIPv4,
+          _nextPort(),
+        );
+      } on SocketException {
+        // Not free.
+      }
+    }
+    throw const AuthException("Couldn't sign in with Apple. Try again.");
   }
 
   /// Ends the sign-in that waits for the browser, if there is one.
@@ -77,7 +101,7 @@ class AppleBrowserSignIn {
     // A cancel can come before the code below listens.
     answer.future.ignore();
 
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final server = await _listen();
     try {
       final state = '${server.port}.${_randomText()}';
       final rawNonce = _randomText();
@@ -92,7 +116,9 @@ class AppleBrowserSignIn {
         ),
       );
     } finally {
-      unawaited(server.close());
+      // By force: a program can hold a connection open and send nothing. The
+      // browser has its answer already.
+      unawaited(server.close(force: true));
     }
   }
 
@@ -122,7 +148,7 @@ class AppleBrowserSignIn {
 
   /// Each page and program on this computer can send a request to the port. So
   /// a wrong one gets no answer, and the sign-in goes on.
-  static Future<void> _receive(
+  Future<void> _receive(
     HttpRequest request,
     String state,
     String rawNonce,
@@ -144,9 +170,9 @@ class AppleBrowserSignIn {
           '<h1>You can close this tab and go back to SushiScout.</h1>',
         );
       }
-      await response.close();
+      await response.close().timeout(_readLimit);
     } catch (_) {
-      // The browser is gone. The answer is here.
+      // The browser is gone or does not read. The answer is here.
     }
     if (!isOurs || answer.isCompleted) return;
 
@@ -169,22 +195,28 @@ class AppleBrowserSignIn {
   }
 
   /// Null if this is not a form for the port.
-  static Future<Map<String, String>?> _formOf(HttpRequest request) async {
+  Future<Map<String, String>?> _formOf(HttpRequest request) async {
     try {
-      final body = BytesBuilder(copy: false);
-      // Reads all of it. Otherwise the browser shows an error, not our answer.
-      await for (final part in request) {
-        if (body.length <= _maxFormBytes) body.add(part);
-      }
+      final body = await _bodyOf(request).timeout(_readLimit);
       if (request.method != 'POST' ||
           request.requestedUri.path != '/' ||
           body.length > _maxFormBytes) {
         return null;
       }
-      return Uri.splitQueryString(utf8.decode(body.takeBytes()));
+      return Uri.splitQueryString(utf8.decode(body));
     } catch (_) {
       return null;
     }
+  }
+
+  /// Reads all of it. Otherwise the browser shows an error, not our answer. But
+  /// stores only a little more than [_maxFormBytes].
+  static Future<Uint8List> _bodyOf(HttpRequest request) async {
+    final body = BytesBuilder(copy: false);
+    await for (final part in request) {
+      if (body.length <= _maxFormBytes) body.add(part);
+    }
+    return body.takeBytes();
   }
 
   /// The name goes through the browser, so it can be anything.

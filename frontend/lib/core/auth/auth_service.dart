@@ -66,9 +66,8 @@ class AuthService {
       
       return userCredential;
     } on FirebaseAuthException catch (e) {
-      // Apple took over the account of a school address, for example.
       if (isAppleSignInSupported && _otherSignInCodes.contains(e.code)) {
-        throw const AuthExceptionOtherSignIn();
+        throw const AuthExceptionUseApple();
       }
       throw AuthException(_getAuthErrorMessage(e.code), code: e.code);
     } catch (e) {
@@ -203,13 +202,45 @@ class AuthService {
     }
   }
 
-  /// After a check that did not finish, the plugin for iOS and macOS takes the
-  /// next sign-in for the same check. With nobody signed in, it never answers.
+  /// After a check without a credential from Apple, the plugin for iOS and macOS
+  /// takes the next sign-in for the same check. With nobody signed in, it never
+  /// answers.
   bool _applePluginIsStuck = false;
 
-  /// Takes back the access that this person gave SushiScout to their Apple
-  /// account. Apple needs this before the account is deleted. Does nothing for a
-  /// person who never used Apple.
+  /// What that plugin sends if Apple gave it no credential. The last two can also
+  /// come from Firebase, after the credential. A restart too many is better than
+  /// a sign-in that never ends.
+  static const _noAppleCredentialCodes = {
+    'canceled',
+    'failed',
+    'invalid-response',
+    'not-handled',
+    'unknown',
+    'invalid-credential',
+    'operation-not-allowed',
+  };
+
+  /// A person can type a password and a code in the window of Apple.
+  static const _appleWindowLimit = Duration(minutes: 5);
+
+  /// Whether this person gave SushiScout access to their Apple account. Always
+  /// false while the switch is off.
+  Future<bool> hasAppleAccess() async {
+    if (!isAppleSignInSupported) return false;
+    final user = _auth.currentUser;
+    if (user == null) return false;
+    // Not `providerData`: that list is empty on Windows.
+    final token = await user.getIdTokenResult().timeout(
+      _answerLimit,
+      onTimeout: () => throw const AuthExceptionNetworkError(),
+    );
+    final identities =
+        (_claimsOf(token)['firebase'] as Map?)?['identities'] as Map?;
+    return identities != null && identities.containsKey('apple.com');
+  }
+
+  /// Takes back the access to the Apple account. Call this only if
+  /// [hasAppleAccess], and before the account is deleted.
   ///
   /// Apple needs a new code for this, so the person signs in with Apple again.
   /// Throws [AppleRevokeFailed] if that does not work. The plugins for Windows
@@ -217,28 +248,30 @@ class AuthService {
   Future<void> revokeAppleAccess() async {
     final user = _auth.currentUser;
     if (user == null) return;
-    // Not `providerData`: that list is empty on Windows.
-    final claims = _claimsOf(await user.getIdTokenResult());
-    final identities = (claims['firebase'] as Map?)?['identities'] as Map?;
-    if (identities == null || !identities.containsKey('apple.com')) return;
+    if (_appleFlow != AppleFlow.plugin) throw const AppleRevokeFailed();
 
-    final isApple = defaultTargetPlatform == TargetPlatform.iOS ||
-        defaultTargetPlatform == TargetPlatform.macOS;
-    if (kIsWeb ||
-        !(isApple || defaultTargetPlatform == TargetPlatform.android)) {
+    final isAndroid = defaultTargetPlatform == TargetPlatform.android;
+    final UserCredential result;
+    try {
+      result = await user
+          .reauthenticateWithProvider(_appleProvider())
+          .timeout(_appleWindowLimit);
+      _applePluginIsStuck = false;
+    } catch (e) {
+      _applePluginIsStuck =
+          !isAndroid &&
+          (e is! FirebaseAuthException ||
+              _noAppleCredentialCodes.contains(e.code));
       throw const AppleRevokeFailed();
     }
-    _applePluginIsStuck = isApple;
+    final secret = isAndroid
+        ? result.credential?.accessToken
+        : result.additionalUserInfo?.authorizationCode;
+    if (secret == null) throw const AppleRevokeFailed();
     try {
-      final result = await user.reauthenticateWithProvider(_appleProvider());
-      _applePluginIsStuck = false;
-      final secret = isApple
-          ? result.additionalUserInfo?.authorizationCode
-          : result.credential?.accessToken;
-      if (secret == null) throw const AppleRevokeFailed();
-      await (isApple
-              ? _auth.revokeTokenWithAuthorizationCode(secret)
-              : _auth.revokeAccessToken(secret))
+      await (isAndroid
+              ? _auth.revokeAccessToken(secret)
+              : _auth.revokeTokenWithAuthorizationCode(secret))
           .timeout(_answerLimit);
     } catch (_) {
       throw const AppleRevokeFailed();
@@ -250,17 +283,26 @@ class AuthService {
     final userRef = _firestore.collection('users').doc(user.uid);
     final doc = await userRef.get();
 
+    final email = user.email ?? '';
+    final known = user.displayName ?? '';
+    final displayName = known.isEmpty ? name ?? user.displayName : known;
+
     if (!doc.exists) {
-      final known = user.displayName ?? '';
       await userRef.set({
-        'email': user.email ?? '',
-        'displayName': known.isEmpty ? name ?? user.displayName : known,
+        'email': email,
+        'displayName': displayName,
         'teamMemberships': {},
         'createdAt': Timestamp.fromDate(DateTime.now()),
         'lastLoginAt': Timestamp.fromDate(DateTime.now()),
       });
     } else {
+      // A join can make a profile with only the teams in it, if the answer to the
+      // sign-in came too late.
+      bool lacks(String field) => (doc.data()?[field] ?? '') == '';
       await userRef.update({
+        if (email.isNotEmpty && lacks('email')) 'email': email,
+        if ((displayName ?? '').isNotEmpty && lacks('displayName'))
+          'displayName': displayName,
         'lastLoginAt': Timestamp.fromDate(DateTime.now()),
         // Version 1.2.0 and older stored this link, and nothing showed it.
         'photoURL': FieldValue.delete(),

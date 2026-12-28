@@ -121,6 +121,15 @@ class MockAuthService extends _i1.Mock implements _i4.AuthService {
           as _i5.Future<void>);
 
   @override
+  _i5.Future<bool> hasAppleAccess() =>
+      (super.noSuchMethod(
+            Invocation.method(#hasAppleAccess, []),
+            returnValue: _i5.Future<bool>.value(false),
+            returnValueForMissingStub: _i5.Future<bool>.value(false),
+          )
+          as _i5.Future<bool>);
+
+  @override
   _i5.Future<void> revokeAppleAccess() =>
       (super.noSuchMethod(
             Invocation.method(#revokeAppleAccess, []),

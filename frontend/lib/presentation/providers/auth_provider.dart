@@ -87,6 +87,7 @@ class AuthNotifier extends Notifier<AuthState> {
       if (user == null) {
         _showSignedOut();
       } else {
+        _redirectError = null;
         await _loadUserProfile();
       }
     });
@@ -113,6 +114,9 @@ class AuthNotifier extends Notifier<AuthState> {
       await ref.read(authServiceProvider).finishAppleRedirect();
     } on AuthException catch (e) {
       if (!ref.mounted) return;
+      // The sign-in worked, and only the profile failed. The app opens, and the
+      // next sign-out must not show this.
+      if (ref.read(authRepositoryProvider).currentUser != null) return;
       _redirectError = userMessageFor(e);
       // Before the first event, the event shows it.
       if (state.status == AuthStatus.unauthenticated) _showSignedOut();
@@ -461,11 +465,15 @@ class AuthNotifier extends Notifier<AuthState> {
   /// back its access. That must never stop a person for good: ask them, and then
   /// call this with [keepAppleAccess].
   Future<void> deleteAccount({bool keepAppleAccess = false}) async {
-    if (state.userId == null) return;
+    final userId = state.userId;
+    if (userId == null) return;
     await _waitForUploads('delete your account');
+    final auth = ref.read(authServiceProvider);
     // First, because Firebase does this only for an account that exists.
-    if (!keepAppleAccess) {
-      await ref.read(authServiceProvider).revokeAppleAccess();
+    if (!keepAppleAccess && await auth.hasAppleAccess()) {
+      // The server refuses an owner. Then the access must stay too.
+      await ref.read(teamRepositoryProvider).requireNoOwnedTeam(userId);
+      await auth.revokeAppleAccess();
     }
 
     // A slow switch must not store its team when the account is gone.

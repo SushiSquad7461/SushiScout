@@ -92,6 +92,17 @@ class AuthExceptionOtherSignIn extends AuthException {
         );
 }
 
+/// The same answer, for a sign-in with Google. Apple took the place of Google in
+/// an account whose address is not from Gmail. "As before" would send the person
+/// back to Google.
+class AuthExceptionUseApple extends AuthException {
+  const AuthExceptionUseApple()
+      : super(
+          'An account with this email address already exists. Sign in with '
+          'Apple.',
+        );
+}
+
 /// The app still has access to the Apple account of the person. The account can
 /// be deleted anyway, and the person can remove the access.
 class AppleRevokeFailed extends AuthException {

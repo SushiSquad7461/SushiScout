@@ -305,6 +305,54 @@ void main() {
       expect(find.text('scout@example.com'), findsOneWidget);
     });
 
+    // A Mac has no Google sign-in. Without the Apple button, a new person first
+    // needs a phone or the web.
+    testWidgets(
+      'lets a new person start on a Mac',
+      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+      (tester) async {
+        final flow = appleFlowFor(
+          enabled: true,
+          isWeb: false,
+          platform: TargetPlatform.macOS,
+        );
+        expect(flow, AppleFlow.plugin);
+        final notifier = await pump(tester, apple: flow);
+        expect(email, findsOneWidget);
+        expect(
+          tester.getSize(button),
+          tester.getSize(find.widgetWithText(FilledButton, 'Sign In')),
+        );
+        expect(
+          find.text(
+            'first time? sign in with apple here, or on mobile/web with google',
+          ),
+          findsOneWidget,
+        );
+
+        await tap(tester, label);
+        expect(notifier.appleSignIns, 1);
+        // Apple's own window has a cancel button.
+        expect(find.textContaining('in your browser'), findsNothing);
+        expect(find.text('cancel'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'changes nothing on a Mac while the switch is off',
+      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+      (tester) async {
+        await pump(tester);
+        expect(email, findsOneWidget);
+        expect(button, findsNothing);
+        expect(find.byType(FilledButton), findsOneWidget);
+        expect(
+          find.text('first time? sign in on mobile/web with google first'),
+          findsOneWidget,
+        );
+      },
+    );
+
     // Apple allows only this title, in black on white here.
     testWidgets('keeps the rules of Apple for the button', (tester) async {
       await pump(tester, apple: AppleFlow.plugin);

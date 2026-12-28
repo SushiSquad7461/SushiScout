@@ -393,6 +393,53 @@ void main() {
       expect(data['teamMemberships'], {'teamA': 'member'});
     });
 
+    // A sign-in with a late answer creates no profile. A join or a create then
+    // makes one with only the teams in it.
+    test('a later sign-in fills an empty profile', () async {
+      for (final empty in [
+        <String, Object?>{},
+        {'email': '', 'displayName': ''},
+        {'email': null, 'displayName': null},
+      ]) {
+        await firestore.doc('users/alice').set({
+          ...empty,
+          'teamMemberships': {'teamA': 'member'},
+        });
+        pluginAnswers(() async => credential);
+        await service(AppleFlow.plugin).signInWithApple();
+
+        final data = (await userDocument())!;
+        expect(data['email'], 'alice@example.com', reason: '$empty');
+        expect(data['displayName'], 'Alice', reason: '$empty');
+        expect(data['teamMemberships'], {'teamA': 'member'});
+      }
+    });
+
+    test('a later sign-in never changes a stored value', () async {
+      await firestore.doc('users/alice').set({
+        'email': 'old@example.com',
+        'displayName': 'Old',
+      });
+      pluginAnswers(() async => credential);
+      await service(AppleFlow.plugin).signInWithApple();
+      final data = (await userDocument())!;
+      expect(data['email'], 'old@example.com');
+      expect(data['displayName'], 'Old');
+    });
+
+    test('a later sign-in stores no empty value', () async {
+      await firestore.doc('users/alice').set({
+        'teamMemberships': {'teamA': 'member'},
+      });
+      when(user.email).thenReturn(null);
+      when(user.displayName).thenReturn('');
+      pluginAnswers(() async => credential);
+      await service(AppleFlow.plugin).signInWithApple();
+      final data = (await userDocument())!;
+      expect(data.containsKey('email'), isFalse);
+      expect(data.containsKey('displayName'), isFalse);
+    });
+
     for (final code in [
       'canceled', // iOS and macOS
       'web-context-canceled', // Android
@@ -462,7 +509,10 @@ void main() {
         FirebaseAuthException(code: 'account-exists-with-different-credential'),
       );
       for (final (flow, message) in [
-        (AppleFlow.plugin, const AuthExceptionOtherSignIn().message),
+        (
+          AppleFlow.plugin,
+          'An account with this email address already exists. Sign in with Apple.',
+        ),
         (null, 'Authentication failed'), // as before
       ]) {
         await expectLater(
@@ -617,23 +667,71 @@ void main() {
     });
   });
 
+  /// The session of a person who signed in with [providers].
+  void signedInWith(List<String> providers) {
+    final token = MockIdTokenResult();
+    when(token.claims).thenReturn({
+      // The plugins give nested maps with untyped keys.
+      'firebase': <Object?, Object?>{
+        'identities': <Object?, Object?>{
+          for (final provider in providers) provider: ['x'],
+        },
+      },
+    });
+    when(mockAuth.currentUser).thenReturn(user);
+    when(user.getIdTokenResult(any)).thenAnswer((_) async => token);
+  }
+
+  AuthService appleService(AppleFlow? flow) =>
+      AuthService(auth: mockAuth, firestore: firestore, appleFlow: flow);
+
+  group('hasAppleAccess', () {
+    test('is true only for a person who used Apple', () async {
+      for (final flow in AppleFlow.values) {
+        signedInWith(['email', 'apple.com']);
+        expect(await appleService(flow).hasAppleAccess(), isTrue);
+        signedInWith(['email', 'google.com']);
+        expect(await appleService(flow).hasAppleAccess(), isFalse);
+      }
+    });
+
+    test('asks nobody while the switch is off', () async {
+      signedInWith(['apple.com']);
+      expect(await appleService(null).hasAppleAccess(), isFalse);
+      verifyZeroInteractions(mockAuth);
+      verifyNever(user.getIdTokenResult(any));
+    });
+
+    test('is false if nobody is signed in', () async {
+      when(mockAuth.currentUser).thenReturn(null);
+      expect(await appleService(AppleFlow.plugin).hasAppleAccess(), isFalse);
+    });
+
+    testWidgets('no answer is a network error', (tester) async {
+      when(mockAuth.currentUser).thenReturn(user);
+      when(
+        user.getIdTokenResult(any),
+      ).thenAnswer((_) => Completer<IdTokenResult>().future);
+      Object? error;
+      unawaited(
+        appleService(AppleFlow.browser).hasAppleAccess().then<void>(
+          (_) {},
+          onError: (Object e) => error = e,
+        ),
+      );
+      await tester.pump(const Duration(seconds: 20));
+      expect(error, isA<AuthExceptionNetworkError>());
+    });
+  });
+
   group('revokeAppleAccess', () {
     tearDown(() => debugDefaultTargetPlatformOverride = null);
 
-    /// The session of a person who signed in with [providers].
-    void signedInWith(List<String> providers) {
-      final token = MockIdTokenResult();
-      when(token.claims).thenReturn({
-        // The plugins give nested maps with untyped keys.
-        'firebase': <Object?, Object?>{
-          'identities': <Object?, Object?>{
-            for (final provider in providers) provider: ['x'],
-          },
-        },
-      });
+    late AuthService service;
+    setUp(() {
+      service = appleService(AppleFlow.plugin);
       when(mockAuth.currentUser).thenReturn(user);
-      when(user.getIdTokenResult(any)).thenAnswer((_) async => token);
-    }
+    });
 
     void appleAnswers(Future<UserCredential> Function() answer) => when(
       user.reauthenticateWithProvider(any),
@@ -644,9 +742,8 @@ void main() {
     for (final platform in [TargetPlatform.iOS, TargetPlatform.macOS]) {
       test('gives Apple a new code on $platform', () async {
         debugDefaultTargetPlatformOverride = platform;
-        signedInWith(['email', 'apple.com']);
         appleAnswers(() async => _AppleCredential(code: 'code'));
-        await authService.revokeAppleAccess();
+        await service.revokeAppleAccess();
         verify(mockAuth.revokeTokenWithAuthorizationCode('code')).called(1);
         verifyNever(mockAuth.revokeAccessToken(any));
       });
@@ -654,83 +751,107 @@ void main() {
 
     test('gives Apple a new access token on Android', () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      signedInWith(['apple.com']);
       appleAnswers(() async => _AppleCredential(accessToken: 'token'));
-      await authService.revokeAppleAccess();
+      await service.revokeAppleAccess();
       verify(mockAuth.revokeAccessToken('token')).called(1);
       verifyNever(mockAuth.revokeTokenWithAuthorizationCode(any));
     });
 
-    test('does nothing for a person without Apple', () async {
-      for (final platform in TargetPlatform.values) {
-        debugDefaultTargetPlatformOverride = platform;
-        signedInWith(['email', 'google.com']);
-        await authService.revokeAppleAccess();
+    test('fails at once on Windows and the web, which cannot do it', () async {
+      for (final flow in [AppleFlow.browser, AppleFlow.redirect]) {
+        await expectLater(appleService(flow).revokeAppleAccess(), failure);
       }
-      verifyNever(user.reauthenticateWithProvider(any));
-    });
-
-    test('does nothing if nobody is signed in', () async {
-      when(mockAuth.currentUser).thenReturn(null);
-      await authService.revokeAppleAccess();
-    });
-
-    test('fails at once on Windows, which cannot do it', () async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-      signedInWith(['apple.com']);
-      await expectLater(authService.revokeAppleAccess(), failure);
       verifyNever(user.reauthenticateWithProvider(any));
     });
 
     test('fails if the person cancels, or Apple gives no code', () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      signedInWith(['apple.com']);
       appleAnswers(() async => throw FirebaseAuthException(code: 'canceled'));
-      await expectLater(authService.revokeAppleAccess(), failure);
+      await expectLater(service.revokeAppleAccess(), failure);
       appleAnswers(() async => _AppleCredential());
-      await expectLater(authService.revokeAppleAccess(), failure);
+      await expectLater(service.revokeAppleAccess(), failure);
       verifyNever(mockAuth.revokeTokenWithAuthorizationCode(any));
     });
 
     test('fails if Apple refuses the code', () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      signedInWith(['apple.com']);
       appleAnswers(() async => _AppleCredential(code: 'code'));
       when(
         mockAuth.revokeTokenWithAuthorizationCode(any),
       ).thenThrow(FirebaseAuthException(code: 'internal-error'));
-      await expectLater(authService.revokeAppleAccess(), failure);
+      await expectLater(service.revokeAppleAccess(), failure);
     });
 
-    // After a cancelled check, the iOS plugin takes the next sign-in for the
-    // same check, and it never answers.
-    test('a sign-in after a cancelled check asks for a restart', () async {
+    // The person types a password in this window, so the limit is long.
+    testWidgets('fails if the window of Apple never answers', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      signedInWith(['apple.com']);
-      final service = AuthService(
-        auth: mockAuth,
-        firestore: firestore,
-        appleFlow: AppleFlow.plugin,
+      appleAnswers(() => Completer<UserCredential>().future);
+      Object? error;
+      unawaited(
+        service.revokeAppleAccess().catchError((Object e) => error = e),
       );
-      appleAnswers(() async => throw FirebaseAuthException(code: 'canceled'));
-      await expectLater(service.revokeAppleAccess(), failure);
-      await expectLater(
-        service.signInWithApple(),
-        throwsA(
-          _authError(
-            'Close SushiScout and open it again. Then sign in with Apple.',
-          ),
+      await tester.pump(const Duration(minutes: 4));
+      expect(error, isNull);
+      await tester.pump(const Duration(minutes: 1));
+      expect(error, isA<AppleRevokeFailed>());
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    // Without a credential of Apple, the plugin for iOS and macOS takes the
+    // next sign-in for the same check, and it never answers.
+    group('a sign-in after a check that failed', () {
+      final needsRestart = throwsA(
+        _authError(
+          'Close SushiScout and open it again. Then sign in with Apple.',
         ),
       );
-      verifyNever(mockAuth.signInWithProvider(any));
 
-      // The plugin forgets the check after a good one.
-      appleAnswers(() async => _AppleCredential(code: 'code'));
-      await service.revokeAppleAccess();
-      when(
-        mockAuth.signInWithProvider(any),
-      ).thenAnswer((_) async => credential);
-      await service.signInWithApple();
+      setUp(
+        () => when(
+          mockAuth.signInWithProvider(any),
+        ).thenAnswer((_) async => credential),
+      );
+
+      for (final platform in [TargetPlatform.iOS, TargetPlatform.macOS]) {
+        test('needs a restart after a cancel on $platform', () async {
+          debugDefaultTargetPlatformOverride = platform;
+          for (final code in ['canceled', 'failed', 'not-handled', 'unknown']) {
+            appleAnswers(() async => throw FirebaseAuthException(code: code));
+            await expectLater(service.revokeAppleAccess(), failure);
+            await expectLater(service.signInWithApple(), needsRestart);
+          }
+          verifyNever(mockAuth.signInWithProvider(any));
+
+          // The plugin forgets the check after a good one.
+          appleAnswers(() async => _AppleCredential(code: 'code'));
+          await service.revokeAppleAccess();
+          await service.signInWithApple();
+        });
+
+        test('works after a refusal of Firebase on $platform', () async {
+          debugDefaultTargetPlatformOverride = platform;
+          for (final code in ['user-mismatch', 'network-request-failed']) {
+            appleAnswers(() async => throw FirebaseAuthException(code: code));
+            await expectLater(service.revokeAppleAccess(), failure);
+            await service.signInWithApple();
+          }
+          when(
+            mockAuth.revokeTokenWithAuthorizationCode(any),
+          ).thenThrow(FirebaseAuthException(code: 'internal-error'));
+          appleAnswers(() async => _AppleCredential(code: 'code'));
+          await expectLater(service.revokeAppleAccess(), failure);
+          await service.signInWithApple();
+        });
+      }
+
+      test('works after a cancel on Android', () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        appleAnswers(
+          () async => throw FirebaseAuthException(code: 'web-context-canceled'),
+        );
+        await expectLater(service.revokeAppleAccess(), failure);
+        await service.signInWithApple();
+      });
     });
   });
 

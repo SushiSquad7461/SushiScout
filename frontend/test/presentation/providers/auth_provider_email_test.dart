@@ -163,6 +163,36 @@ void main() {
       });
     }
 
+    // The sign-in worked, and only the profile failed.
+    for (final failsFirst in [true, false]) {
+      test('an old failure stays away, first: $failsFirst', () async {
+        when(mockAuthRepository.currentUser).thenReturn(_User());
+        when(
+          mockAuthRepository.getCurrentUserProfile(),
+        ).thenAnswer((_) async => null);
+        final answer = Completer<void>();
+        when(
+          mockAuthService.finishAppleRedirect(),
+        ).thenAnswer((_) => answer.future);
+        container.listen(authProvider, (_, _) {});
+        void fail() => answer.completeError(const AuthExceptionNetworkError());
+
+        if (failsFirst) fail();
+        await pumpEventQueue();
+        users.add(_User());
+        await pumpEventQueue();
+        if (!failsFirst) fail();
+        await pumpEventQueue();
+        expect(state().status, AuthStatus.needsTeamSelection);
+
+        when(mockAuthRepository.currentUser).thenReturn(null);
+        users.add(null);
+        await pumpEventQueue();
+        expect(state().status, AuthStatus.unauthenticated);
+        expect(state().errorMessage, isNull);
+      });
+    }
+
     test('a failure does not close an app that is signed in', () async {
       when(mockAuthRepository.currentUser).thenReturn(_User());
       when(

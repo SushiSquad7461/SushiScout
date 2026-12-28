@@ -57,7 +57,8 @@ void main() {
       'nonce': page.queryParameters['nonce'],
     });
     // Must match _APPLE_STATE in functions/main.py.
-    expect(state(), matches(RegExp(r'^[1-9][0-9]{3,4}\.[A-Za-z0-9_-]{43}$')));
+    expect(state(), matches(RegExp(r'^[0-9]{5}\.[A-Za-z0-9_-]{43}$')));
+    expect(address().port, inInclusiveRange(49152, 65535));
     // Some servers read a plus as a plus.
     expect(page.query, isNot(contains('+')));
 
@@ -150,6 +151,82 @@ void main() {
     }
     apple.cancel();
     await expectLater(result, throwsA(isA<AppleSignInCancelled>()));
+  });
+
+  // Windows keeps some of these ports for itself, and programs use others.
+  test('takes another port if one is not free', () async {
+    final taken = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(taken.close);
+    final free = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final freePort = free.port;
+    await free.close();
+    final ports = [taken.port, taken.port, freePort];
+    apple = AppleBrowserSignIn(
+      openPage: (url) async {
+        page = url;
+        return true;
+      },
+      nextPort: () => ports.removeAt(0),
+    );
+    final result = await start();
+    expect(address().port, freePort);
+    apple.cancel();
+    await expectLater(result, throwsA(isA<AppleSignInCancelled>()));
+  });
+
+  test('says so if no port is free', () async {
+    final taken = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(taken.close);
+    apple = AppleBrowserSignIn(
+      openPage: (_) async => true,
+      nextPort: () => taken.port,
+    );
+    await expectLater(
+      apple.signIn(),
+      throwsA(
+        isA<AuthException>().having(
+          (e) => userMessageFor(e),
+          'message',
+          "Couldn't sign in with Apple. Try again.",
+        ),
+      ),
+    );
+  });
+
+  // A program on this computer can open a connection and send nothing more.
+  test('a stalled request does not stop the sign-in or stay open', () async {
+    apple = AppleBrowserSignIn(
+      openPage: (url) async {
+        page = url;
+        return true;
+      },
+      readLimit: const Duration(milliseconds: 100),
+    );
+    final result = await start();
+    final port = address().port;
+    Future<(Socket, Future<String>)> stall(String text) async {
+      final socket = await Socket.connect('127.0.0.1', port);
+      final all = utf8.decoder.bind(socket).join().catchError((_) => '');
+      socket.write(text);
+      await socket.flush();
+      return (socket, all);
+    }
+
+    // Half a form gets an answer after the limit.
+    final (_, halfForm) = await stall(
+      'POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 500\r\n\r\nstate=',
+    );
+    expect(
+      await halfForm.timeout(const Duration(seconds: 5)),
+      startsWith('HTTP/1.1 404'),
+    );
+
+    // Half a header never becomes a request. It ends with the sign-in.
+    final (_, halfHeader) = await stall('POST / HTTP/1.1\r\nHost:');
+    final page200 = await answer({'state': state(), 'id_token': 'token'});
+    expect(page200.body, contains('go back to SushiScout'));
+    expect((await result).idToken, 'token');
+    await halfHeader.timeout(const Duration(seconds: 5));
   });
 
   test('a cancel on the page of Apple is a cancel', () async {

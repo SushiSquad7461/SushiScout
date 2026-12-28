@@ -135,6 +135,15 @@ class MockTeamRepository extends _i1.Mock implements _i5.TeamRepository {
           as _i6.Future<void>);
 
   @override
+  _i6.Future<void> requireNoOwnedTeam(String? userId) =>
+      (super.noSuchMethod(
+            Invocation.method(#requireNoOwnedTeam, [userId]),
+            returnValue: _i6.Future<void>.value(),
+            returnValueForMissingStub: _i6.Future<void>.value(),
+          )
+          as _i6.Future<void>);
+
+  @override
   _i6.Future<void> leaveTeam({
     required String? teamId,
     required String? userId,
@@ -422,6 +431,15 @@ class MockAuthService extends _i1.Mock implements _i8.AuthService {
             returnValueForMissingStub: _i6.Future<void>.value(),
           )
           as _i6.Future<void>);
+
+  @override
+  _i6.Future<bool> hasAppleAccess() =>
+      (super.noSuchMethod(
+            Invocation.method(#hasAppleAccess, []),
+            returnValue: _i6.Future<bool>.value(false),
+            returnValueForMissingStub: _i6.Future<bool>.value(false),
+          )
+          as _i6.Future<bool>);
 
   @override
   _i6.Future<void> revokeAppleAccess() =>
