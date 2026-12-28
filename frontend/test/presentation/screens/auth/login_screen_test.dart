@@ -96,7 +96,7 @@ void main() {
     expect(find.byType(TextFormField), findsNothing);
     expect(find.text('privacy policy'), findsOneWidget);
 
-    await tap(tester, 'sign in with google');
+    await tap(tester, 'Sign in with Google');
     expect(notifier.googleSignIns, 1);
   });
 
@@ -258,18 +258,18 @@ void main() {
 
     testWidgets('is next to Google on a phone', variant: phone, (tester) async {
       final notifier = await pump(tester, apple: AppleFlow.plugin);
-      final google = find.widgetWithText(FilledButton, 'sign in with google');
+      final google = find.widgetWithText(FilledButton, 'Sign in with Google');
       // Apple: no smaller than the other buttons.
       expect(tester.getSize(button), tester.getSize(google));
       TextStyle styleOf(String text) =>
           tester.renderObject<RenderParagraph>(find.text(text)).text.style!;
-      expect(styleOf(label), styleOf('sign in with google'));
+      expect(styleOf(label), styleOf('Sign in with Google'));
 
       await tap(tester, label);
       expect(notifier.appleSignIns, 1);
       // A second sign-in could end the session of the first.
       await tap(tester, label);
-      await tap(tester, 'sign in with google');
+      await tap(tester, 'Sign in with Google');
       expect(notifier.appleSignIns, 1);
       expect(notifier.googleSignIns, 0);
       // Only the browser of a computer can stay open without an answer.
@@ -277,7 +277,7 @@ void main() {
 
       notifier.appleAnswer.complete();
       await tester.pump();
-      await tap(tester, 'sign in with google');
+      await tap(tester, 'Sign in with Google');
       expect(notifier.googleSignIns, 1);
     });
 

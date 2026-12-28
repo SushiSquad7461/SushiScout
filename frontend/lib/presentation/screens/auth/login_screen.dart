@@ -311,7 +311,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                               const Text('Signing in...'),
                                             ],
                                           )
-                                        : const Text('sign in with google'),
+                                        : const Text('Sign in with Google'),
                                   ),
                                 ),
                               ],
