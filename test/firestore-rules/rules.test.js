@@ -193,6 +193,48 @@ test('client can create own user doc with teamMemberships explicitly empty', asy
   );
 });
 
+// The token of a deleted account stays valid for up to an hour.
+test('an old token cannot create the profile again after delete_account', async () => {
+  await testEnv.withSecurityRulesDisabled((ctx) =>
+    setDoc(doc(ctx.firestore(), 'deletedAccounts/alice'), { startedAt: new Date() })
+  );
+  await assertFails(
+    setDoc(doc(alice(), 'users/alice'), { email: 'alice@example.com', teamMemberships: {} })
+  );
+  // The app stores the active team like this.
+  await assertFails(
+    setDoc(doc(alice(), 'users/alice'), { currentTeamId: 'teamA' }, { merge: true })
+  );
+  // Another person is not affected.
+  await assertSucceeds(setDoc(doc(bob(), 'users/bob'), { displayName: 'Bob' }));
+});
+
+// By then no token from before the delete is valid. So the account still exists,
+// and the mark is from a call that crashed.
+test('a person can create the profile again 70 minutes after a crashed delete', async () => {
+  const mark = (minutes) =>
+    testEnv.withSecurityRulesDisabled((ctx) =>
+      setDoc(doc(ctx.firestore(), 'deletedAccounts/alice'), {
+        startedAt: new Date(Date.now() - minutes * 60000),
+      })
+    );
+  const profile = { email: 'alice@example.com', teamMemberships: {} };
+  await mark(68);
+  await assertFails(setDoc(doc(alice(), 'users/alice'), profile));
+  await mark(72);
+  await assertSucceeds(setDoc(doc(alice(), 'users/alice'), profile));
+});
+
+test('no client can read, write, or delete a deletedAccounts document', async () => {
+  const ref = doc(alice(), 'deletedAccounts/alice');
+  await assertFails(setDoc(ref, { startedAt: new Date() }));
+  await testEnv.withSecurityRulesDisabled((ctx) =>
+    setDoc(doc(ctx.firestore(), 'deletedAccounts/alice'), { startedAt: new Date() })
+  );
+  await assertFails(getDoc(ref));
+  await assertFails(deleteDoc(ref));
+});
+
 // Change eventId too. If it keeps the teamA prefix, the prefix check refuses the
 // write, and the teamId check is not tested.
 test('member cannot update a match to reparent it to another team', async () => {

@@ -6,6 +6,7 @@ import '../../../core/validation/form_validators.dart';
 import '../../providers/auth_provider.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/team_brand.dart';
+import '../../widgets/delete_account_button.dart';
 
 class TeamSelectScreen extends ConsumerStatefulWidget {
   const TeamSelectScreen({super.key});
@@ -75,6 +76,14 @@ class _TeamSelectScreenState extends ConsumerState<TeamSelectScreen>
           _buildJoinTab(authState, colorScheme),
           _buildCreateTab(authState, colorScheme),
         ],
+      ),
+      // At the bottom, so that the keyboard covers it and the forms keep their
+      // room. The settings have it too, but a person needs a team to open them.
+      bottomNavigationBar: const SafeArea(
+        child: Padding(
+          padding: EdgeInsets.all(AppTheme.spacingSm),
+          child: DeleteAccountButton(),
+        ),
       ),
     );
   }

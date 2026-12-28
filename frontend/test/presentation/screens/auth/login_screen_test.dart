@@ -69,6 +69,7 @@ void main() {
   ) async {
     final notifier = await pump(tester);
     expect(find.byType(TextFormField), findsNothing);
+    expect(find.text('privacy policy'), findsOneWidget);
 
     await tap(tester, 'sign in with google');
     expect(notifier.googleSignIns, 1);

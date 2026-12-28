@@ -321,9 +321,9 @@ class MockTeamRepository extends _i1.Mock implements _i8.TeamRepository {
           as _i6.Future<_i4.Team?>);
 
   @override
-  _i6.Future<void> waitForUploads() =>
+  _i6.Future<void> waitForUploads({String? then = 'leave the team'}) =>
       (super.noSuchMethod(
-            Invocation.method(#waitForUploads, []),
+            Invocation.method(#waitForUploads, [], {#then: then}),
             returnValue: _i6.Future<void>.value(),
             returnValueForMissingStub: _i6.Future<void>.value(),
           )
@@ -488,6 +488,15 @@ class MockTeamRepository extends _i1.Mock implements _i8.TeamRepository {
               #teamId: teamId,
               #typedNumber: typedNumber,
             }),
+            returnValue: _i6.Future<void>.value(),
+            returnValueForMissingStub: _i6.Future<void>.value(),
+          )
+          as _i6.Future<void>);
+
+  @override
+  _i6.Future<void> deleteAccount({required String? scouterName}) =>
+      (super.noSuchMethod(
+            Invocation.method(#deleteAccount, [], {#scouterName: scouterName}),
             returnValue: _i6.Future<void>.value(),
             returnValueForMissingStub: _i6.Future<void>.value(),
           )

@@ -14,8 +14,10 @@ import json
 import re
 import threading
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
-from google.api_core.exceptions import Aborted, AlreadyExists, FailedPrecondition, NotFound
+from google.api_core.exceptions import (
+    Aborted, AlreadyExists, FailedPrecondition, InvalidArgument, NotFound)
 from google.cloud.firestore import DELETE_FIELD, SERVER_TIMESTAMP, Increment
 from googleapiclient.errors import HttpError
 
@@ -47,6 +49,7 @@ class FakeSnapshot:
     def __init__(self, ref, data, update_time):
         self.reference, self.id = ref, ref.id
         self.exists, self.update_time = data is not None, update_time
+        self.create_time = ref.db.created.get(ref.path, ref.db.started) if self.exists else None
         self._data = copy.deepcopy(data)
 
     def to_dict(self):
@@ -70,26 +73,29 @@ class FakeDocument:
         return found
 
     def _write(self, kind, *args, **kwargs):
-        batch = self.db.batch()
-        getattr(batch, kind)(self, *args, **kwargs)
-        batch.commit()
+        with self.db.lock:
+            batch = self.db.batch()
+            getattr(batch, kind)(self, *args, **kwargs)
+            batch.commit()
+            return SimpleNamespace(update_time=self.db.update_time(self.path))
 
     def create(self, data):
-        self._write('create', data)
+        return self._write('create', data)
 
     def set(self, data, merge=False):
-        self._write('set', data, merge=merge)
+        return self._write('set', data, merge=merge)
 
     def update(self, data, option=None):
-        self._write('update', data, option=option)
+        return self._write('update', data, option=option)
 
     def delete(self, option=None):
         self._write('delete', option=option)
 
 
 class FakeQuery:
-    def __init__(self, db, path, filters=(), limit=None):
+    def __init__(self, db, path, filters=(), limit=None, fields=None):
         self.db, self.path, self.filters, self.count = db, path, filters, limit
+        self.fields = fields
 
     def document(self, doc_id=None):
         doc_id = doc_id or f'auto{next(self.db.ids_made)}'
@@ -98,14 +104,14 @@ class FakeQuery:
 
     def where(self, field, op, value):
         assert op == '==', 'the fake supports equality only'
-        return FakeQuery(self.db, self.path, (*self.filters, (field, value)), self.count)
+        return FakeQuery(self.db, self.path, (*self.filters, (field, value)), self.count,
+                         self.fields)
 
     def limit(self, count):
-        return FakeQuery(self.db, self.path, self.filters, count)
+        return FakeQuery(self.db, self.path, self.filters, count, self.fields)
 
     def select(self, fields):
-        assert not list(fields), 'the fake selects no fields, only the ids'
-        return self
+        return FakeQuery(self.db, self.path, self.filters, self.count, tuple(fields))
 
     def get(self, transaction=None):
         with self.db.lock:
@@ -115,6 +121,9 @@ class FakeQuery:
                 if path.rpartition('/')[0] == self.path
                 and all(f in data and data[f] == v for f, v in self.filters)
             ][:self.count]
+            if self.fields is not None:
+                for snap in found:
+                    snap._data = {k: v for k, v in snap._data.items() if k in self.fields}
         if transaction is not None:
             transaction.reads.append((self.get, _fingerprint(found)))
         return found
@@ -145,6 +154,8 @@ class FakeBatch:
             raise ValueError('Cannot apply DELETE_FIELD in a set request without merge')
 
         def write(docs):
+            if len(ref.id.encode()) > 1500:
+                raise InvalidArgument('The document id is too long')
             docs[ref.path] = self._merged(docs.get(ref.path, {}) if merge else {}, data)
         self.writes.append(write)
 
@@ -243,6 +254,7 @@ class FakeFirestore:
         self.docs = copy.deepcopy(docs or {})
         self.versions, self.clock, self.ids_made = {}, itertools.count(1), itertools.count(1)
         self.started = datetime.now(timezone.utc)
+        self.created = {}  # a document that a test put in `docs` is from `started`
         self.lock = threading.RLock()
         self.changed = threading.Condition(self.lock)
 
@@ -283,6 +295,8 @@ class FakeFirestore:
                 # A write that changes nothing keeps the update time.
                 if old is not new and old != new:
                     self.versions[path] = next(self.clock)
+                    if old is None:
+                        self.created[path] = self.now()
             self.docs.clear()
             self.docs.update(after)
             self.changed.notify_all()

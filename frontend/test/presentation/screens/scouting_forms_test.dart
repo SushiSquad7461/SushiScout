@@ -511,6 +511,20 @@ void _formTests(_Form form) {
       expect(gameData['died_at_seconds'], 65);
     });
 
+    // The server takes the name of a deleted account off while the form is
+    // open. The save must not write it again.
+    testWidgets('an edit does not write the scouter name', (tester) async {
+      final driver = _FormDriver(tester, form);
+      await driver.seed(diedReport);
+      await driver.openEdit(diedReport);
+      expect(find.text('scouter name'), findsNothing);
+      await driver.fake.collection('matches').doc(diedReport.id).update({
+        'scouterName': 'Deleted scout',
+      });
+      await driver.finish('save');
+      expect((await driver.savedReport()).scouterName, 'Deleted scout');
+    });
+
     // No match clock runs in an edit, so "mark now" stored 2:30 each time.
     testWidgets('asks for the died time, and saves what the scout sets', (
       tester,

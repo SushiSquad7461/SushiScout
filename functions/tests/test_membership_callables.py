@@ -4,6 +4,7 @@ import copy
 import itertools
 import json
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, patch
 
 with patch('firebase_admin.initialize_app'):
@@ -128,8 +129,8 @@ CALLABLES = sorted(
 
 # Any signed-in person may call these. Every other callable is admin-only, and a
 # new one is too, until you add it here.
-NOT_ADMIN_ONLY = {'create_team', 'join_team', 'leave_team', 'backfill_event_to_sheets',
-                  'fetch_event_schedule', 'fetch_ftc_schedule'}
+NOT_ADMIN_ONLY = {'create_team', 'join_team', 'leave_team', 'delete_account',
+                  'backfill_event_to_sheets', 'fetch_event_schedule', 'fetch_ftc_schedule'}
 
 
 class TestEveryCallable(_MemberManagementCase):
@@ -939,6 +940,457 @@ class TestDeleteTeam(_MemberManagementCase):
             self.db.docs[f'matches/teamA_e_qm3_{i}'] = {'teamId': 'teamA'}
         self.call('delete_team', 'alice', self.DATA)
         self.assertEqual(self.db.ids('matches'), ['teamB_e_qm1_1'])
+
+
+class TestDeleteAccount(_MemberManagementCase):
+
+    MARK = 'deletedAccounts/bob'
+
+    def setUp(self):
+        super().setUp()
+        self.db.docs['teams/teamB'] = {'name': '1678', 'inviteCode': 'BCODE123',
+                                       'memberCount': 2, 'ownerId': 'erin', 'createdBy': 'erin'}
+        self.db.docs['teams/teamB/members/bob'] = {'role': 'member'}
+        self.db.docs['teams/teamB/members/erin'] = {'role': 'admin'}
+        self.db.docs['matches/teamA_evt_qm1_1'] = {'teamId': 'teamA', 'scouterName': 'Bob'}
+        self.accounts = {'alice', 'dana', 'bob', 'erin'}
+        for name in ('delete_user', 'get_user'):
+            patcher = patch(f'main.fb_auth.{name}', side_effect=getattr(self, name))
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def get_user(self, uid):
+        if uid not in self.accounts:
+            raise main.fb_auth.UserNotFoundError('gone')
+
+    def delete_user(self, uid):
+        self.get_user(uid)
+        self.accounts.remove(uid)
+
+    def delete(self, uid='bob', **data):
+        return self.call('delete_account', uid, data)
+
+    def names(self, *reports):
+        """Add a report for each (id, teamId, scouterName)."""
+        for report_id, team_id, name in reports:
+            self.db.docs[f'matches/{report_id}'] = {
+                'teamId': team_id, 'scouterName': name, 'comments': 'fast'}
+
+    def nameOn(self, report_id):
+        return self.db.docs[f'matches/{report_id}']['scouterName']
+
+    def assertGone(self):
+        self.assertNotIn('bob', self.accounts)
+        self.assertEqual(self.claims['bob'], {})
+        self.assertNotIn('users/bob', self.db.docs)
+        for team in ('teamA', 'teamB'):
+            self.assertNotIn(f'teams/{team}/members/bob', self.db.docs)
+            # The rules refuse the old token because of this marker.
+            self.assertIn(f'teams/{team}/removedMembers/bob', self.db.docs)
+        self.assertEqual(self.db.docs['teams/teamA']['memberCount'], 2)
+        self.assertEqual(self.db.docs['teams/teamB']['memberCount'], 1)
+
+    def test_removes_the_account_and_leaves_the_reports(self):
+        self.assertEqual(self.delete(), {'success': True})
+        self.assertGone()
+        self.assertEqual(self.db.docs['matches/teamA_evt_qm1_1'],
+                         {'teamId': 'teamA', 'scouterName': 'Deleted scout'})
+        self.assertEqual(self.accounts, {'alice', 'dana', 'erin'})
+
+    def test_takes_each_name_of_the_person_off_the_reports(self):
+        self.db.docs['users/bob']['email'] = 'Bob@example.com'
+        self.names(('profile', 'teamA', ' bob '), ('email', 'teamB', 'bob@example.com'),
+                   ('device', 'teamB', 'Bobby  T'), ('other', 'teamA', 'Bobbie'),
+                   ('empty', 'teamA', ''), ('elsewhere', 'teamC', 'Bob'))
+        self.db.docs['matches/none'] = {'teamId': 'teamA'}
+        self.db.docs['matches/profile']['isDeleted'] = True  # the trash too
+        self.delete(scouterName='bobby t')
+        for report_id in ('profile', 'email', 'device'):
+            self.assertEqual(self.nameOn(report_id), 'Deleted scout')
+            self.assertEqual(self.db.docs[f'matches/{report_id}']['comments'], 'fast')
+        self.assertEqual(self.nameOn('other'), 'Bobbie')
+        self.assertEqual(self.nameOn('empty'), '')
+        self.assertEqual(self.nameOn('elsewhere'), 'Bob')
+        self.assertEqual(self.db.docs['matches/none'], {'teamId': 'teamA'})
+
+    def test_an_unusable_name_from_the_app_is_ignored(self):
+        self.names(('empty', 'teamA', ' '), ('other', 'teamA', 'Dana'))
+        for name in ('', '  ', None, 5, ['Dana'], {'a': 'Dana'}):
+            with self.subTest(name=name):
+                self.accounts.add('bob')
+                self.delete(scouterName=name)
+                self.assertEqual((self.nameOn('empty'), self.nameOn('other')), (' ', 'Dana'))
+
+    def test_the_name_goes_from_a_team_that_the_person_left(self):
+        self.call('leave_team', 'bob', {'teamId': 'teamB'})
+        self.names(('left', 'teamB', 'Bob'))
+        self.delete()
+        self.assertEqual(self.nameOn('left'), 'Deleted scout')
+
+    def test_a_report_from_after_the_leave_keeps_its_name(self):
+        """They pick the name, and could not edit this report as a member."""
+        self.names(('before', 'teamB', 'Erin'))
+        self.call('leave_team', 'bob', {'teamId': 'teamB'})
+        after = self.db.collection('matches').document('after')
+        after.set({'teamId': 'teamB', 'scouterName': 'Erin'})
+        self.db.collection('matches').document('before').update({'comments': 'edited'})
+        self.delete(scouterName='Erin')
+        self.assertEqual(self.nameOn('after'), 'Erin')
+        self.assertEqual(self.nameOn('before'), 'Deleted scout')
+
+    def test_a_removed_person_changes_nothing_in_that_team(self):
+        """They pick the name, so they could take the name of anybody."""
+        self.call('remove_team_member', 'alice', {'teamId': 'teamA', 'userId': 'bob'})
+        self.names(('removed', 'teamA', 'Dana'))
+        self.delete(scouterName='Dana')
+        self.assertEqual(self.nameOn('removed'), 'Dana')
+
+    def test_a_report_that_arrives_before_the_leave_loses_the_name(self):
+        with self.during('_owned_teams', lambda: self.names(('late', 'teamA', 'Bob'))):
+            self.delete()
+        self.assertEqual(self.nameOn('late'), 'Deleted scout')
+
+    def test_more_names_than_one_batch_can_hold(self):
+        self.names(*[(f'r{i}', 'teamA', 'Bob') for i in range(950)])
+        self.delete()
+        self.assertEqual({self.nameOn(f'r{i}') for i in range(950)}, {'Deleted scout'})
+
+    def test_only_the_caller_is_deleted(self):
+        self.call('delete_account', 'bob', {'userId': 'dana', 'uid': 'dana'})
+        self.assertGone()
+        self.assertIn('users/dana', self.db.docs)
+
+    def test_the_account_goes_last(self):
+        def check(uid):
+            self.assertNotIn('users/bob', self.db.docs)
+            self.assertNotIn('teams/teamB/members/bob', self.db.docs)
+            self.delete_user(uid)
+        with patch('main.fb_auth.delete_user', side_effect=check):
+            self.delete()
+        self.assertGone()
+
+    def test_an_owner_is_refused_and_nothing_changes(self):
+        """A team from before the owner role has only createdBy."""
+        for team in ({'ownerId': 'bob', 'createdBy': 'erin'}, {'createdBy': 'bob'}):
+            with self.subTest(team=team):
+                self.db.docs['teams/teamB'] = {
+                    'name': '1678', 'inviteCode': 'BCODE123', 'memberCount': 2, **team}
+                before = copy.deepcopy(self.db.docs)
+                with self.assertRaises(https_fn.HttpsError) as cm:
+                    self.delete()
+                self.assertEqual(cm.exception.code,
+                                 https_fn.FunctionsErrorCode.FAILED_PRECONDITION)
+                self.assertIn('1678', cm.exception.message)
+                self.assertNotIn('254', cm.exception.message)
+                self.assertIn('Transfer or delete it first', cm.exception.message)
+                self.assertEqual(self.db.docs, before)
+                self.assertIn('bob', self.accounts)
+                self.assertEqual(self.claims['bob'], {'teamA': 'member', 'teamB': 'member'})
+
+    def test_every_owned_team_is_named(self):
+        for team in ('teamA', 'teamB'):
+            self.db.docs[f'teams/{team}']['ownerId'] = 'bob'
+        with self.assertRaises(https_fn.HttpsError) as cm:
+            self.delete()
+        self.assertIn('254 and 1678', cm.exception.message)
+
+    def test_a_former_owner_can_delete(self):
+        self.db.docs['teams/teamB']['createdBy'] = 'bob'
+        self.delete()
+        self.assertGone()
+
+    def test_a_person_without_a_team_or_a_profile(self):
+        self.accounts.add('carol')
+        self.claims['carol'] = {}
+        self.assertEqual(self.delete('carol'), {'success': True})
+        self.assertNotIn('carol', self.accounts)
+
+    def test_a_membership_that_only_the_token_names(self):
+        self.db.docs['users/bob']['teamMemberships'] = {'teamA': 'member'}
+        self.delete()
+        self.assertGone()
+
+    def test_a_team_that_was_deleted_in_the_console(self):
+        """The console deletes the team document, and leaves its members."""
+        del self.db.docs['teams/teamB']
+        self.assertEqual(self.delete(), {'success': True})
+        self.assertNotIn('bob', self.accounts)
+        self.assertNotIn('teams/teamB/members/bob', self.db.docs)
+        self.assertNotIn('teams/teamB', self.db.docs)
+
+    def test_a_failure_at_any_step_can_be_repeated(self):
+        """The account must stay until everything else is gone."""
+        start = copy.deepcopy(self.db.docs)
+        real_commit = FakeBatch.commit
+        step = 0
+        while True:
+            step += 1
+            self.db.docs.clear()
+            self.db.docs.update(copy.deepcopy(start))
+            self.accounts.add('bob')
+            self.claims['bob'] = {'teamA': 'member', 'teamB': 'member'}
+            left = [step]
+
+            def commit(batch):
+                left[0] -= 1
+                if left[0] == 0:
+                    raise ServiceUnavailable('down')
+                real_commit(batch)
+            with patch.object(FakeBatch, 'commit', commit):
+                try:
+                    self.delete()
+                    break
+                except ServiceUnavailable:
+                    pass
+            with self.subTest(step=step):
+                self.assertIn('bob', self.accounts)
+                self.delete()
+                self.assertGone()
+        self.assertGreater(step, 3)
+
+    def test_a_lock_at_any_step_is_not_a_failure(self):
+        """Firestore stops a write if another call holds the same document."""
+        start = copy.deepcopy(self.db.docs)
+        real_commit = FakeBatch.commit
+        for step in itertools.count(1):
+            self.db.docs.clear()
+            self.db.docs.update(copy.deepcopy(start))
+            self.accounts.add('bob')
+            self.claims['bob'] = {'teamA': 'member', 'teamB': 'member'}
+            left = [step]
+
+            def commit(batch):
+                left[0] -= 1
+                if left[0] == 0:
+                    raise Aborted('Transaction lock timeout.')
+                real_commit(batch)
+            with self.subTest(step=step), patch.object(FakeBatch, 'commit', commit), \
+                    patch('main.time.sleep'):
+                self.assertEqual(self.delete(), {'success': True})
+                self.assertGone()
+                self.assertTrue(self.db.docs[self.MARK].get('done'))
+            if left[0] > 0:
+                break
+        self.assertGreater(step, 5)
+
+    def test_a_failure_does_not_lock_the_account(self):
+        """The person can also decide to keep the account."""
+        for target in ('_set_team_claims', 'fb_auth.delete_user'):
+            with self.subTest(target=target):
+                self.claims['bob'] = {}
+                with patch(f'main.{target}', side_effect=RuntimeError('auth is down')):
+                    with self.assertRaises(RuntimeError):
+                        self.delete()
+                self.assertNotIn(self.MARK, self.db.docs)
+                self.call('join_team', 'bob', {'inviteCode': 'OLDCODE1'})
+                self.assertEqual(self.claims['bob'], {'teamA': 'member'})
+
+    def test_a_second_call_succeeds(self):
+        """The answer can get lost, and the token still works."""
+        self.delete()
+        self.claims['bob'] = {}
+        self.assertEqual(self.delete(), {'success': True})
+        self.assertGone()
+
+    def assertBusy(self):
+        self.assertDenied(https_fn.FunctionsErrorCode.ABORTED, 'delete_account', 'bob', {})
+
+    def test_a_double_tap_counts_once(self):
+        with self.during('_user_without_team', self.assertBusy):
+            self.delete()
+        self.assertGone()
+
+    def test_a_second_call_does_not_open_the_account_for_the_first(self):
+        """The mark of the first call must stay, or a transfer could commit."""
+        def second_call_then_transfer():
+            self.assertBusy()
+            self.assertIn(self.MARK, self.db.docs)
+            with self.assertRaises(https_fn.HttpsError):
+                self.call('transfer_team_ownership', 'alice',
+                          {'teamId': 'teamA', 'userId': 'bob'})
+        with self.during('_owned_teams', second_call_then_transfer):
+            self.delete()
+        self.assertGone()
+        self.assertEqual(self.db.docs['teams/teamA']['ownerId'], 'alice')
+
+    def test_a_call_after_the_delete_changes_nothing(self):
+        self.delete()
+        before = copy.deepcopy(self.db.docs)
+        with patch('main._owned_teams', side_effect=RuntimeError('down')):
+            self.assertEqual(self.delete(), {'success': True})
+        self.assertEqual(self.db.docs, before)
+
+    def test_a_call_that_crashed_blocks_the_next_one_for_ten_minutes(self):
+        now = datetime.now(timezone.utc)
+        self.db.docs[self.MARK] = {'startedAt': now - timedelta(minutes=9)}
+        self.assertBusy()
+        self.assertIn('bob', self.accounts)
+        self.db.docs[self.MARK] = {'startedAt': now - timedelta(minutes=11)}
+        self.delete()
+        self.assertGone()
+
+    def test_a_crashed_call_does_not_lock_the_person_out(self):
+        """They kept the account, and never delete it again."""
+        calls = (('join_team', 'bob', {'inviteCode': 'OLDCODE1'}),
+                 ('create_team', 'bob', {'name': '99'}),
+                 ('transfer_team_ownership', 'alice', {'teamId': 'teamA', 'userId': 'bob'}))
+        start = copy.deepcopy(self.db.docs)
+        for name, caller, data in calls:
+            for minutes, exists, works in ((11, True, True), (9, True, False), (11, False, False)):
+                with self.subTest(name=name, minutes=minutes, exists=exists):
+                    self.db.docs.clear()
+                    self.db.docs.update(copy.deepcopy(start))
+                    if name == 'join_team':
+                        del self.db.docs['teams/teamA/members/bob']
+                    self.accounts = {'alice', 'bob'} if exists else {'alice'}
+                    self.db.docs[self.MARK] = {
+                        'startedAt': datetime.now(timezone.utc) - timedelta(minutes=minutes)}
+                    if works:
+                        self.call(name, caller, data)
+                        self.assertNotIn(self.MARK, self.db.docs)
+                    else:
+                        with self.assertRaises(https_fn.HttpsError):
+                            self.call(name, caller, data)
+                        self.assertIn(self.MARK, self.db.docs)
+
+    def test_one_export_can_change_every_row(self):
+        """Each changed report starts its own export, and some can get lost. So
+        the commit also puts all the reports on the list of the tab."""
+        self.db.docs['teamSettings/teamA'] = {'googleSheetId': 'BOOK'}
+        self.names(('r1', 'teamA', 'Bob'), ('r2', 'teamA', 'Bob'), ('other', 'teamA', 'Dana'),
+                   ('r3', 'teamA', 'Bob'), ('trash', 'teamA', 'Bob'), ('noSheet', 'teamB', 'Bob'))
+        for report_id, event in (('r1', 'teamA_e1'), ('r2', 'teamA_e1'), ('other', 'teamA_e1'),
+                                 ('r3', 'teamA_e2'), ('trash', 'teamA_e2'),
+                                 ('noSheet', 'teamB_e1')):
+            self.db.docs[f'matches/{report_id}']['eventId'] = event
+        self.db.docs['matches/trash']['isDeleted'] = True
+        self.db.docs['sheet_leases/BOOK_e1'] = {'pending': {'x': 't'}, 'holder': 'h'}
+        self.delete()
+        self.assertEqual(self.db.ids('sheet_leases'), ['BOOK_e1', 'BOOK_e2'])
+        first = self.db.docs['sheet_leases/BOOK_e1']
+        self.assertEqual(set(first['pending']), {'x', 'r1', 'r2'})
+        self.assertEqual((first['pending']['x'], first['holder']), ('t', 'h'))
+        self.assertEqual(set(self.db.docs['sheet_leases/BOOK_e2']['pending']), {'r3'})
+        self.assertEqual(self.nameOn('trash'), 'Deleted scout')
+
+    def test_a_bad_event_id_cannot_stop_the_delete(self):
+        """Each member of the team can write one. Firestore refuses a document id
+        over 1500 bytes, and the list of a tab has the event in its id."""
+        self.db.docs['teamSettings/teamA'] = {'googleSheetId': 'BOOK'}
+        self.names(('good', 'teamA', 'Bob'), ('long', 'teamA', 'Bob'), ('number', 'teamA', 'Bob'))
+        for report_id, event in (('good', 'teamA_e1'), ('long', 'teamA_' + 'x' * 2000),
+                                 ('number', 5)):
+            self.db.docs[f'matches/{report_id}']['eventId'] = event
+        self.delete()
+        self.assertGone()
+        for report_id in ('good', 'long', 'number'):
+            self.assertEqual(self.nameOn(report_id), 'Deleted scout')
+        self.assertEqual(self.db.ids('sheet_leases'), ['BOOK_e1'])
+
+    def test_the_function_stops_before_its_mark_expires(self):
+        endpoint = main.delete_account.__firebase_endpoint__
+        self.assertLess(timedelta(seconds=endpoint.timeoutSeconds), main._MARK_EXPIRES)
+
+    def test_a_lost_answer_from_auth_is_not_a_failure(self):
+        """Auth deleted the account, so the mark must stay."""
+        def lose_the_answer(uid):
+            self.delete_user(uid)
+            raise RuntimeError('no answer')
+        with patch('main.fb_auth.delete_user', side_effect=lose_the_answer):
+            self.assertEqual(self.delete(), {'success': True})
+        self.assertGone()
+        self.assertIn(self.MARK, self.db.docs)
+
+    def test_the_mark_stays_if_nobody_knows_that_the_account_exists(self):
+        with patch('main.fb_auth.delete_user', side_effect=RuntimeError('down')), \
+                patch('main.fb_auth.get_user', side_effect=RuntimeError('down')):
+            with self.assertRaises(RuntimeError):
+                self.delete()
+        self.assertIn(self.MARK, self.db.docs)
+
+    def test_an_old_token_cannot_bring_anything_back(self):
+        self.delete()
+        before = copy.deepcopy(self.db.docs)
+        old = {'teamA': 'member', 'teamB': 'member'}
+        # Not FAILED_PRECONDITION: installed apps show that code as "can't leave
+        # the team".
+        for name, data in (('create_team', {'name': '99'}),
+                           ('join_team', {'inviteCode': 'OLDCODE1'})):
+            with self.subTest(name=name):
+                self.assertDenied(https_fn.FunctionsErrorCode.PERMISSION_DENIED,
+                                  name, 'bob', data, teams=old)
+        self.assertEqual(self.db.docs, before)
+
+    def test_a_join_or_a_create_that_stalls_does_not_undo_the_delete(self):
+        """It did all its checks before the delete, and commits after it."""
+        del self.db.docs['teams/teamA/members/bob']
+        self.db.docs['teams/teamA']['memberCount'] = 2
+        self.db.docs['users/bob']['teamMemberships'] = {'teamB': 'member'}
+        start = copy.deepcopy(self.db.docs)
+        for name, data in (('join_team', {'inviteCode': 'OLDCODE1'}),
+                           ('create_team', {'name': '99'})):
+            with self.subTest(name=name):
+                self.db.docs.clear()
+                self.db.docs.update(copy.deepcopy(start))
+                self.accounts.add('bob')
+                self.claims['bob'] = {'teamB': 'member'}
+                with self.during('_require_room_in_claim', self.delete):
+                    self.assertDenied(https_fn.FunctionsErrorCode.PERMISSION_DENIED,
+                                      name, 'bob', data)
+                self.assertNotIn('users/bob', self.db.docs)
+                self.assertNotIn('teams/teamA/members/bob', self.db.docs)
+                self.assertEqual(self.db.docs['teams/teamA']['memberCount'], 2)
+                self.assertEqual(self.db.collection('teams').where(
+                    'ownerId', '==', 'bob').get(), [])
+
+    def test_a_join_before_the_mark_is_undone(self):
+        self.db.docs['teams/teamC'] = {'name': '3', 'inviteCode': 'CCODE123',
+                                       'memberCount': 1, 'ownerId': 'erin'}
+
+        def join():
+            self.call('join_team', 'bob', {'inviteCode': 'CCODE123'})
+        real = main._mark_account
+
+        def mark(*args):
+            join()
+            return real(*args)
+        with patch('main._mark_account', side_effect=mark):
+            self.delete()
+        self.assertGone()
+        self.assertNotIn('teams/teamC/members/bob', self.db.docs)
+        self.assertEqual(self.db.docs['teams/teamC']['memberCount'], 1)
+
+    def test_a_transfer_that_stalls_does_not_give_the_team_away(self):
+        """The new owner deletes their account before the transfer commits."""
+        with patch('main.fb_auth.get_user'), self.during(
+                '_require_owner', self.delete):
+            with self.assertRaises(https_fn.HttpsError):
+                self.call('transfer_team_ownership', 'alice',
+                          {'teamId': 'teamA', 'userId': 'bob'})
+        self.assertEqual(self.db.docs['teams/teamA']['ownerId'], 'alice')
+        self.assertGone()
+
+    def test_a_transfer_during_the_delete_is_refused(self):
+        """After the check for owned teams, nobody can give this person one."""
+        refused = []
+
+        def transfer():
+            with self.assertRaises(https_fn.HttpsError) as cm:
+                self.call('transfer_team_ownership', 'alice',
+                          {'teamId': 'teamA', 'userId': 'bob'})
+            refused.append(cm.exception.code)
+        with patch('main.fb_auth.get_user'), self.during('_owned_teams', transfer):
+            self.delete()
+        self.assertEqual(refused, [https_fn.FunctionsErrorCode.FAILED_PRECONDITION])
+        self.assertEqual(self.db.docs['teams/teamA']['ownerId'], 'alice')
+        self.assertGone()
+
+    def test_a_team_that_is_deleted_later_does_not_restore_the_profile(self):
+        """delete_team can find the person in its list just before they go."""
+        with self.during('_user_memberships', self.delete):
+            self.call('delete_team', 'alice', {'teamId': 'teamA', 'name': '254'})
+        self.assertNotIn('users/bob', self.db.docs)
+        self.assertNotIn('bob', self.accounts)
 
 
 class TestTransferTeamOwnership(_OwnerOnlyCase):

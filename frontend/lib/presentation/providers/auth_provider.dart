@@ -8,6 +8,7 @@ import '../../core/auth/auth_state.dart';
 import '../../core/auth/auth_exceptions.dart';
 import '../../core/auth/claims_refresher.dart';
 import '../../core/logger.dart';
+import '../../data/local/preferences.dart';
 import '../../data/models/team.dart';
 import '../../data/models/user_profile.dart';
 import '../../data/repositories/auth_repository.dart';
@@ -17,12 +18,13 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 final authServiceProvider = Provider<AuthService>((ref) {
   GoogleSignIn? googleSignIn;
-  
+
   if (kIsWeb) {
     // Web must be checked first — on a Windows machine, defaultTargetPlatform
     // is TargetPlatform.windows even when running in Chrome.
     googleSignIn = GoogleSignIn(
-      clientId: '80003441956-f6ses5oufoeiatcvvrmrn3malkmts4be.apps.googleusercontent.com',
+      clientId:
+          '80003441956-f6ses5oufoeiatcvvrmrn3malkmts4be.apps.googleusercontent.com',
       scopes: [
         'https://www.googleapis.com/auth/userinfo.email',
         'https://www.googleapis.com/auth/userinfo.profile',
@@ -39,7 +41,7 @@ final authServiceProvider = Provider<AuthService>((ref) {
       ],
     );
   }
-  
+
   return AuthService(googleSignIn: googleSignIn);
 });
 
@@ -115,11 +117,10 @@ class AuthNotifier extends Notifier<AuthState> {
           userId: firebaseUser?.uid,
           userEmail: firebaseUser?.email,
           displayName: firebaseUser?.displayName,
-          photoUrl: firebaseUser?.photoURL,
         );
         return;
       }
-      
+
       // A switch made offline can reach the server after this person was
       // removed from that team. Open another one, as leave_team does.
       final memberships = profile.teamMemberships;
@@ -133,12 +134,11 @@ class AuthNotifier extends Notifier<AuthState> {
           userId: profile.id,
           userEmail: profile.email,
           displayName: profile.displayName,
-          photoUrl: profile.photoUrl,
           teamMemberships: profile.teamMemberships,
         );
         return;
       }
-      
+
       final team = await _readTeam(teamId);
       if (outdated()) return;
 
@@ -147,7 +147,6 @@ class AuthNotifier extends Notifier<AuthState> {
         userId: profile.id,
         userEmail: profile.email,
         displayName: profile.displayName,
-        photoUrl: profile.photoUrl,
         currentTeamId: teamId,
         teamMemberships: profile.teamMemberships,
         isMasterTeamMember: team?.isMasterTeam ?? false,
@@ -213,7 +212,7 @@ class AuthNotifier extends Notifier<AuthState> {
   Future<void> signInWithGoogle() async {
     final loadsBefore = _profileLoads;
     state = state.copyWith(status: AuthStatus.loading);
-    
+
     try {
       final authRepo = ref.read(authRepositoryProvider);
       await authRepo.signInWithGoogle();
@@ -287,13 +286,13 @@ class AuthNotifier extends Notifier<AuthState> {
 
   Future<void> createTeam(String name, {bool isMasterTeam = false}) async {
     state = state.copyWith(status: AuthStatus.loading);
-    
+
     try {
       final userId = state.userId;
       if (userId == null) {
         throw const AuthException('Not signed in');
       }
-      
+
       final teamRepo = ref.read(teamRepositoryProvider);
       final team = await teamRepo.createTeam(
         name: name,
@@ -311,7 +310,6 @@ class AuthNotifier extends Notifier<AuthState> {
         userId: state.userId,
         userEmail: state.userEmail,
         displayName: state.displayName,
-        photoUrl: state.photoUrl,
         teamMemberships: state.teamMemberships,
       );
     } catch (e) {
@@ -321,7 +319,6 @@ class AuthNotifier extends Notifier<AuthState> {
         userId: state.userId,
         userEmail: state.userEmail,
         displayName: state.displayName,
-        photoUrl: state.photoUrl,
         teamMemberships: state.teamMemberships,
       );
     }
@@ -329,13 +326,13 @@ class AuthNotifier extends Notifier<AuthState> {
 
   Future<void> joinTeam(String inviteCode) async {
     state = state.copyWith(status: AuthStatus.loading);
-    
+
     try {
       final userId = state.userId;
       if (userId == null) {
         throw const AuthException('Not signed in');
       }
-      
+
       final teamRepo = ref.read(teamRepositoryProvider);
       final team = await teamRepo.joinTeamByCode(
         inviteCode: inviteCode,
@@ -343,7 +340,7 @@ class AuthNotifier extends Notifier<AuthState> {
       );
 
       if (team != null) {
-          await _waitForClaim(team.id);
+        await _waitForClaim(team.id);
       }
 
       await _loadUserProfile();
@@ -357,7 +354,6 @@ class AuthNotifier extends Notifier<AuthState> {
         userId: state.userId,
         userEmail: state.userEmail,
         displayName: state.displayName,
-        photoUrl: state.photoUrl,
         teamMemberships: state.teamMemberships,
       );
     } catch (e) {
@@ -367,7 +363,6 @@ class AuthNotifier extends Notifier<AuthState> {
         userId: state.userId,
         userEmail: state.userEmail,
         displayName: state.displayName,
-        photoUrl: state.photoUrl,
         teamMemberships: state.teamMemberships,
       );
     }
@@ -376,17 +371,62 @@ class AuthNotifier extends Notifier<AuthState> {
   /// Leaves a team from the settings sheet. See [joinTeamInApp] for why this
   /// never sets a loading or error status: it throws, and then nothing changed.
   Future<void> leaveTeam(String teamId) => _closeTeam(teamId, (userId) async {
-    final teamRepo = ref.read(teamRepositoryProvider);
+    await _waitForUploads('leave the team');
+    await ref
+        .read(teamRepositoryProvider)
+        .leaveTeam(teamId: teamId, userId: userId);
+  });
+
+  /// Throws if a saved report did not arrive. The server refuses it after this
+  /// person is out of the team, and the only copy is on this device.
+  Future<void> _waitForUploads(String then) async {
     final refused = ref.read(rejectedWritesProvider).length;
-    await teamRepo.waitForUploads();
+    await ref.read(teamRepositoryProvider).waitForUploads(then: then);
     if (ref.read(rejectedWritesProvider).length > refused) {
-      throw const AuthException(
+      throw AuthException(
         'A report was not saved. Tap "Try again" on the dashboard before you '
-        'leave the team.',
+        '$then.',
       );
     }
-    await teamRepo.leaveTeam(teamId: teamId, userId: userId);
-  });
+  }
+
+  /// Deletes the account of this person for good, then signs out. The server
+  /// refuses a person who owns a team.
+  ///
+  /// Works like [joinTeamInApp]: it throws, and never sets a loading or error
+  /// status, because the screen that calls it must stay open.
+  Future<void> deleteAccount() async {
+    if (state.userId == null) return;
+    await _waitForUploads('delete your account');
+
+    // A slow switch must not store its team when the account is gone.
+    _switchingTo = null;
+    try {
+      await ref
+          .read(teamRepositoryProvider)
+          .deleteAccount(
+            scouterName: ref.read(settingsProvider)[PrefKeys.scouterName] ?? '',
+          );
+    } catch (_) {
+      // The server can stop halfway, with this person out of some teams.
+      if (state.isAuthenticated) unawaited(reloadProfile());
+      rethrow;
+    }
+
+    // The account is gone, so a problem from here on is not a failure.
+    ref.read(rejectedWritesProvider.notifier).discardAll();
+    try {
+      await ref.read(authRepositoryProvider).signOut();
+    } catch (e) {
+      Loggers.auth.w('Sign-out after the account was deleted failed', error: e);
+    }
+    state = const AuthState(status: AuthStatus.unauthenticated);
+    try {
+      await ref.read(settingsProvider.notifier).setScouterName('');
+    } catch (e) {
+      Loggers.auth.w('Could not clear the name on the device', error: e);
+    }
+  }
 
   /// Deletes a team that this person owns. Works like [leaveTeam] after that.
   /// The server compares [typedNumber] with the team number again.
@@ -612,9 +652,15 @@ class AuthNotifier extends Notifier<AuthState> {
   void clearError() {
     if (state.userId != null) {
       if (state.currentTeamId != null) {
-        state = state.copyWith(status: AuthStatus.authenticated, errorMessage: null);
+        state = state.copyWith(
+          status: AuthStatus.authenticated,
+          errorMessage: null,
+        );
       } else {
-        state = state.copyWith(status: AuthStatus.needsTeamSelection, errorMessage: null);
+        state = state.copyWith(
+          status: AuthStatus.needsTeamSelection,
+          errorMessage: null,
+        );
       }
     } else {
       state = const AuthState(status: AuthStatus.unauthenticated);
@@ -622,7 +668,9 @@ class AuthNotifier extends Notifier<AuthState> {
   }
 }
 
-final authProvider = NotifierProvider<AuthNotifier, AuthState>(AuthNotifier.new);
+final authProvider = NotifierProvider<AuthNotifier, AuthState>(
+  AuthNotifier.new,
+);
 
 final isAuthenticatedProvider = Provider<bool>((ref) {
   return ref.watch(authProvider).isAuthenticated;
@@ -669,7 +717,7 @@ final userTeamsProvider = FutureProvider.autoDispose<List<Team>>((ref) async {
 
 /// The people in one team, for the admin's member list. The server refuses
 /// this call for plain members, so only an admin's UI may watch it.
-final teamMembersProvider =
-    FutureProvider.autoDispose.family<List<TeamMember>, String>(
-  (ref, teamId) => ref.read(teamRepositoryProvider).listMembers(teamId),
-);
+final teamMembersProvider = FutureProvider.autoDispose
+    .family<List<TeamMember>, String>(
+      (ref, teamId) => ref.read(teamRepositoryProvider).listMembers(teamId),
+    );

@@ -60,6 +60,12 @@ class TabLease:
         """Ask for the export of a report, by us or by whoever holds the lease."""
         self._ref.set({'pending': {report_id: self._token}}, merge=True)
 
+    def mark_all(self, report_ids) -> None:
+        """Ask for the export of many reports. The next export of the tab does
+        all of them. Call this after the commit that changes them: an export
+        between the two would write the old data and clear the marks."""
+        self._ref.set({'pending': dict.fromkeys(report_ids, self._token)}, merge=True)
+
     def acquire(self, deadline: float, report_id: Optional[str] = None) -> Optional[Dict[str, str]]:
         """Wait for the lease. Returns the marks of all reports that wait.
 
