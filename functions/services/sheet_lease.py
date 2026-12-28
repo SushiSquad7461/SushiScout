@@ -45,6 +45,11 @@ class TabBusyError(Exception):
     """The lease did not come free in time."""
 
 
+def _owner(mark: str) -> str:
+    """The token of the export that made a mark. See TabLease.mark_all."""
+    return mark.split('+')[0]
+
+
 class TabLease:
     """One attempt to become the only writer of a tab."""
 
@@ -65,13 +70,19 @@ class TabLease:
         all of them. Call this after the commit that changes them: an export
         between the two would write the old data and clear the marks.
 
-        A report that has a mark keeps it. An export that waits for the lease
-        stops if its own mark is gone, and nobody would then export that row."""
+        A mark that exists changes, but keeps its owner. An export that waits
+        for the lease stops if its own mark is gone, and nobody would then export
+        that row. An export that runs now can have the old data, so its release
+        must not remove the mark."""
         def try_once() -> bool:
             snapshot = self._ref.get()
             pending = (snapshot.to_dict() or {}).get('pending') or {}
-            return self._swap(snapshot, {
-                'pending': {**dict.fromkeys(report_ids, self._token), **pending}})
+            listed = {
+                report_id: f'{_owner(pending[report_id])}+{self._token}'
+                if report_id in pending else self._token
+                for report_id in report_ids
+            }
+            return self._swap(snapshot, {'pending': {**pending, **listed}})
         self._repeat(try_once)
 
     def acquire(self, deadline: float, report_id: Optional[str] = None) -> Optional[Dict[str, str]]:
@@ -85,7 +96,7 @@ class TabLease:
                 snapshot = self._ref.get()
                 data = snapshot.to_dict() or {}
                 pending = data.get('pending') or {}
-                if report_id and pending.get(report_id) != self._token:
+                if report_id and _owner(pending.get(report_id, '')) != self._token:
                     return None
                 expires_at = time.time() + LEASE_SECONDS
                 if not self._is_held(data) and self._swap(

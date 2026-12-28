@@ -815,6 +815,24 @@ class TestLease(ExportTestCase):
                 waiting = other.acquire(deadline=0, report_id='r1')
                 self.assertEqual(waiting.keys(), {'r1', *left_behind})
 
+    def test_a_list_during_an_export_is_not_cleared_by_it(self):
+        """The export read the reports before the commit that the list is for. If
+        the event of that commit gets lost, only the list can correct the row."""
+        self.use_fake_clock()
+        lease = TabLease(self.db, BOOK, TAB)
+        lease.mark('r1')
+        done = lease.acquire(deadline=0, report_id='r1')
+        for _ in range(2):  # a second list must not hide the mark either
+            TabLease(self.db, BOOK, TAB).mark_all(['r1'])
+        self.assertTrue(lease.acquire(deadline=0, report_id='r1'))
+        lease.release(done)
+
+        after = TabLease(self.db, BOOK, TAB)
+        waiting = after.acquire(deadline=0)
+        self.assertEqual(waiting.keys(), {'r1'})
+        after.release(waiting)
+        self.assertEqual(self.db.ids('sheet_leases'), [])
+
     def test_a_document_of_another_team_never_reaches_the_tab(self):
         self.save(1, 254, teamId='t2')
         self._lease_doc().set({'pending': {self.RID: 'forged'}})
