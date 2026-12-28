@@ -38,6 +38,23 @@ The `debug-build` workflow makes test builds, and GitHub deletes them after
 7 days. They use the live Firebase project, so use a test team. Do not give them
 to scouts.
 
+### Google Play
+
+Google Play accepts an app bundle (`.aab`), and a phone cannot install one. So the
+bundle is not in the GitHub release.
+
+1. Open the release run, and download the artifact `google-play-bundle`. GitHub
+   deletes it after 30 days.
+2. Unzip it. Upload `app-release.aab` in the Play Console.
+
+Google Play refuses a build number that it already has. Increase the number after
+the `+` in `frontend/pubspec.yaml` for each release.
+
+**Before the first public release on Google Play**, select the existing Android key
+as the app signing key. Google makes a new key if you do not. An app from GitHub
+then cannot update from Google Play, and Google sign-in fails in the app from
+Google Play.
+
 ## Signing keys
 
 The `release` environment holds the secrets. It accepts only `master`, and it
