@@ -466,6 +466,20 @@ describe('a user profile belongs to one person', () => {
     })
   );
 
+  // A join can create a profile with only the teams in it. The next sign-in adds
+  // the rest.
+  test('they can fill a profile that has only teams', async () => {
+    await seed({ 'users/alice': { teamMemberships: { teamA: 'member' } } });
+    await assertSucceeds(
+      updateDoc(doc(alice(), 'users/alice'), {
+        email: 'alice@example.com',
+        displayName: 'Alice',
+        lastLoginAt: new Date(),
+        photoURL: deleteField(),
+      })
+    );
+  });
+
   // The app does this at sign-in, and when the person changes team.
   test('they can read it and change their active team', async () => {
     const ref = doc(alice(), 'users/alice');
