@@ -134,6 +134,25 @@ these rules:
 
 - Firebase Auth grants access two ways: Google Sign-In (on mobile and
   web) and email/password (on desktop).
+- **Sign in with Apple is built, but its switch is off.** Nobody tested it with
+  Apple. To turn it on, follow `docs/OPERATIONS.md`. Keep these rules:
+  - `apple_sign_in_config.dart` holds the switch and the way for each platform. With
+    the switch off, no screen may show Apple.
+  - In the web app, use a redirect, not a pop-up. An installed web app on an iPhone
+    gets no answer from a pop-up. `withOwnAuthDomain` must stay, because a redirect
+    through another site loses the answer.
+  - On Windows, `signInWithProvider` does nothing. The app uses the browser and
+    `apple_sign_in_callback` instead. Give Firebase
+    `OAuthProvider('apple.com').credential`. The Windows plugin does not know the
+    credential of `AppleAuthProvider`.
+  - Never link two accounts in the app because the email address is the same.
+    Firebase does this itself if both addresses are proven. If it refuses, show
+    `AuthExceptionOtherSignIn`.
+  - `revokeAppleAccess` runs before `delete_account`, because Firebase needs the
+    account for it. A failure must never stop a person from deleting the account.
+  - Let no Apple error leave `_guardApple`. It can hold the token and the email
+    address.
+  - Do not change the title, the logo, or the colors of `AppleSignInButton`.
 - **The server, not the client, owns membership.** Firestore rules trust
   only the `{teams: {teamId: role}}` custom auth claim. Only the
   membership callables can mint this claim, and they do so through the
@@ -324,6 +343,11 @@ these rules:
   TBA/FTC API credentials for free. `eventKey` and `eventCode` also go
   through a regex check (`^[A-Za-z0-9]{1,32}$`), because both values
   become a URL path segment and a Firestore document id.
+- `apple_sign_in_callback` — the only HTTPS function that is not a callable. Apple
+  posts the answer of a sign-in on Windows to it, and it sends the browser to
+  `127.0.0.1` on the same computer. It has no `req.auth`, because nobody is signed in
+  yet. Do not let anything but the port come from the request. Do not log or store
+  the form. Keep the code 307: any other code puts the token in the browser history.
 - `set_team_sheet` — an admin-only callable. It validates write access
   to a team-supplied spreadsheet with a real write probe, not just a
   metadata read, then stores the sheet id as that team's
@@ -640,13 +664,13 @@ or fewer.
 ## Testing
 
 - Run `flutter test` from `frontend/` to run the full Dart suite
-  (currently 977 tests). The repository tests use `fake_cloud_firestore`.
+  (currently 1062 tests). The repository tests use `fake_cloud_firestore`.
 - `flutter test` skips `test/core/web_error_text_web_test.dart`, because it
   needs a browser. CI runs it. To run it yourself, use this command from
   `frontend/`: `dart run test:test -p chrome
   test/core/web_error_text_web_test.dart`.
 - Run `./venv/bin/python -m pytest tests/` from `functions/` to run the
-  Python suite (currently 381 tests). Thirty-four of these tests need the
+  Python suite (currently 391 tests). Thirty-four of these tests need the
   Firestore emulator, and pytest skips them without it. They make calls
   overlap, which the in-memory fakes cannot do. CI runs them in the
   `firestore-rules-test` job. After you change a membership callable or the
