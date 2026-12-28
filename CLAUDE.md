@@ -686,8 +686,19 @@ all three run on the matching file edit. Editing a generated
 **CI**: `.github/workflows/test.yml` runs the Flutter tests, the pytest
 suite, and the Firestore rules suite on every push and pull request to
 `master`. `.github/workflows/debug-build.yml` builds debug apps for Android,
-Windows, and the web when `frontend/` changes. It needs no approval. Do not
-give it a secret, because pull requests run it.
+Windows, iOS, macOS, and the web when `frontend/` changes. It needs no approval.
+Do not give it a secret, because pull requests run it.
+
+Keep these rules for the Apple builds:
+
+- The `ios` and `macos` jobs prove only that the apps compile. They do not sign
+  the apps, and they do not start them.
+- The iOS and macOS apps get their native libraries from Swift Package Manager.
+  Do not add a Podfile. Firebase 13 and later do not support CocoaPods.
+- After an update of a Firebase, Google Sign-In, or Sentry plugin, open the log of
+  both jobs. The step "Show the changes to the project" shows the new
+  `Package.resolved`. Commit that change, or the next build can use other versions.
+- Keep the iOS deployment target at 15.0 or higher. Firebase needs it.
 
 Keep these rules for the build time:
 
