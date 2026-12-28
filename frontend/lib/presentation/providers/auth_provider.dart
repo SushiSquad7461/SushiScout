@@ -456,9 +456,17 @@ class AuthNotifier extends Notifier<AuthState> {
   ///
   /// Works like [joinTeamInApp]: it throws, and never sets a loading or error
   /// status, because the screen that calls it must stay open.
-  Future<void> deleteAccount() async {
+  ///
+  /// Throws [AppleRevokeFailed] if this person used Apple and the app cannot take
+  /// back its access. That must never stop a person for good: ask them, and then
+  /// call this with [keepAppleAccess].
+  Future<void> deleteAccount({bool keepAppleAccess = false}) async {
     if (state.userId == null) return;
     await _waitForUploads('delete your account');
+    // First, because Firebase does this only for an account that exists.
+    if (!keepAppleAccess) {
+      await ref.read(authServiceProvider).revokeAppleAccess();
+    }
 
     // A slow switch must not store its team when the account is gone.
     _switchingTo = null;

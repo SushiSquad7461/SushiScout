@@ -1127,6 +1127,38 @@ void main() {
       expect(state().currentTeamId, 'teamA');
     });
 
+    // Firebase needs the account to take back the access to Apple.
+    test('takes back the access to Apple before the account goes', () async {
+      await openWith({'teamA': 'member'});
+      await notifier().deleteAccount();
+      verifyInOrder([
+        teamRepository.waitForUploads(then: 'delete your account'),
+        authService.revokeAppleAccess(),
+        teamRepository.deleteAccount(scouterName: 'Alice'),
+      ]);
+    });
+
+    test('a failure with Apple stops it, unless the person goes on', () async {
+      await openWith({'teamA': 'member'});
+      when(
+        authService.revokeAppleAccess(),
+      ).thenAnswer((_) async => throw const AppleRevokeFailed());
+      await expectLater(
+        notifier().deleteAccount(),
+        throwsA(isA<AppleRevokeFailed>()),
+      );
+      verifyNever(
+        teamRepository.deleteAccount(scouterName: anyNamed('scouterName')),
+      );
+      expect(state().currentTeamId, 'teamA');
+
+      clearInteractions(authService);
+      await notifier().deleteAccount(keepAppleAccess: true);
+      verifyNever(authService.revokeAppleAccess());
+      verify(teamRepository.deleteAccount(scouterName: 'Alice')).called(1);
+      expect(state().status, AuthStatus.unauthenticated);
+    });
+
     test('an owner stays signed in', () async {
       await openWith({'teamA': 'admin'});
       when(
