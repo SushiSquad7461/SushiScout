@@ -28,6 +28,27 @@
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>
 	<string>Main</string>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneClassName</key>
+					<string>UIWindowScene</string>
+					<key>UISceneConfigurationName</key>
+					<string>flutter</string>
+					<key>UISceneDelegateClassName</key>
+					<string>FlutterSceneDelegate</string>
+					<key>UISceneStoryboardFile</key>
+					<string>Main</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
 	
 	<!-- Orientation settings - Portrait primary for mobile -->
 	<key>UISupportedInterfaceOrientations</key>
@@ -43,8 +64,6 @@
 	</array>
 	
 	<!-- Performance optimizations -->
-	<key>CADisableMinimumFrameDurationOnPhone</key>
-	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	
@@ -59,13 +78,6 @@
 	<!-- Prevent dark mode splash screen on iOS 13+ -->
 	<key>UIUserInterfaceStyle</key>
 	<string>Automatic</string>
-	
-	<!-- App capabilities -->
-	<key>UIBackgroundModes</key>
-	<array>
-		<string>fetch</string>
-		<string>processing</string>
-	</array>
 	
 	<!-- Security -->
 	<key>NSAppTransportSecurity</key>
