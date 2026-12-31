@@ -18,17 +18,14 @@ class AuthRepository {
 
   User? get currentUser => _authService.currentUser;
 
-  Future<UserProfile> signInWithGoogle() async {
+  /// Null if the person has no profile. The app then opens the team screen.
+  Future<UserProfile?> signInWithGoogle() async {
     final credential = await _authService.signInWithGoogle();
     if (credential.user == null) {
       throw const AuthException('Failed to sign in');
     }
     
-    final profile = await _authService.getUserProfile(credential.user!.uid);
-    if (profile == null) {
-      throw const AuthExceptionUserNotFound();
-    }
-    return profile;
+    return _authService.getUserProfile(credential.user!.uid);
   }
 
   Future<void> signOut() async {

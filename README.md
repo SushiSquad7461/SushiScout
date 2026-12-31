@@ -82,8 +82,9 @@ has search, the trash, and export to CSV, Excel, or PDF.
 - **Sheets:** a Firestore trigger exports each report to the team's sheet. Data
   never flows from the sheet back to Firestore.
 
-Android, web, and Windows are released. macOS is not tested. Native iOS and
-Linux do not work.
+Android, web, and Windows are released. GitHub Actions compiles the native iOS and
+macOS apps, but nobody tested them. Google Sign-In does not work on native iOS.
+Linux does not work.
 
 To run the app:
 

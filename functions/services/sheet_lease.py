@@ -45,6 +45,11 @@ class TabBusyError(Exception):
     """The lease did not come free in time."""
 
 
+def _owner(mark: str) -> str:
+    """The token of the export that made a mark. See TabLease.mark_all."""
+    return mark.split('+')[0]
+
+
 class TabLease:
     """One attempt to become the only writer of a tab."""
 
@@ -63,8 +68,22 @@ class TabLease:
     def mark_all(self, report_ids) -> None:
         """Ask for the export of many reports. The next export of the tab does
         all of them. Call this after the commit that changes them: an export
-        between the two would write the old data and clear the marks."""
-        self._ref.set({'pending': dict.fromkeys(report_ids, self._token)}, merge=True)
+        between the two would write the old data and clear the marks.
+
+        A mark that exists changes, but keeps its owner. An export that waits
+        for the lease stops if its own mark is gone, and nobody would then export
+        that row. An export that runs now can have the old data, so its release
+        must not remove the mark."""
+        def try_once() -> bool:
+            snapshot = self._ref.get()
+            pending = (snapshot.to_dict() or {}).get('pending') or {}
+            listed = {
+                report_id: f'{_owner(pending[report_id])}+{self._token}'
+                if report_id in pending else self._token
+                for report_id in report_ids
+            }
+            return self._swap(snapshot, {'pending': {**pending, **listed}})
+        self._repeat(try_once)
 
     def acquire(self, deadline: float, report_id: Optional[str] = None) -> Optional[Dict[str, str]]:
         """Wait for the lease. Returns the marks of all reports that wait.
@@ -77,7 +96,7 @@ class TabLease:
                 snapshot = self._ref.get()
                 data = snapshot.to_dict() or {}
                 pending = data.get('pending') or {}
-                if report_id and pending.get(report_id) != self._token:
+                if report_id and _owner(pending.get(report_id, '')) != self._token:
                     return None
                 expires_at = time.time() + LEASE_SECONDS
                 if not self._is_held(data) and self._swap(
@@ -126,12 +145,17 @@ class TabLease:
 
     def _edit(self, change: Callable[[Dict[str, Any]], Dict[str, Any]]) -> None:
         """Apply `change` to the document while we hold the lease."""
-        for _ in range(_EDIT_ATTEMPTS):
+        def try_once() -> bool:
             snapshot = self._ref.get()
             data = snapshot.to_dict() or {}
             if data.get('holder') != self._token:
                 raise LeaseLostError(self._ref.id)
-            if self._swap(snapshot, change(data)):
+            return self._swap(snapshot, change(data))
+        self._repeat(try_once)
+
+    def _repeat(self, try_once: Callable[[], bool]) -> None:
+        for _ in range(_EDIT_ATTEMPTS):
+            if try_once():
                 return
             time.sleep(random.uniform(0, 0.25))  # another report got its mark
         raise Aborted(f"Too much contention on {self._ref.id}")

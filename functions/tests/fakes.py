@@ -142,8 +142,14 @@ class FakeBatch:
     def __init__(self, db):
         self.db, self.writes = db, []
 
+    @staticmethod
+    def _check_id(ref):
+        if len(ref.id.encode()) > 1500:
+            raise InvalidArgument('The document id is too long')
+
     def create(self, ref, data):
         def write(docs):
+            self._check_id(ref)
             if ref.path in docs:
                 raise AlreadyExists(ref.path)
             docs[ref.path] = self._merged({}, data)
@@ -154,8 +160,7 @@ class FakeBatch:
             raise ValueError('Cannot apply DELETE_FIELD in a set request without merge')
 
         def write(docs):
-            if len(ref.id.encode()) > 1500:
-                raise InvalidArgument('The document id is too long')
+            self._check_id(ref)
             docs[ref.path] = self._merged(docs.get(ref.path, {}) if merge else {}, data)
         self.writes.append(write)
 

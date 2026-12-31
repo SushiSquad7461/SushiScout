@@ -36,7 +36,25 @@ Without `SENTRY_DSN`, the app sends no crash reports.
 
 The `debug-build` workflow makes test builds, and GitHub deletes them after
 7 days. They use the live Firebase project, so use a test team. Do not give them
-to scouts.
+to scouts. The iOS and macOS builds have no signature. An iPhone cannot install
+the iOS build.
+
+### Google Play
+
+Google Play accepts an app bundle (`.aab`), and a phone cannot install one. So the
+bundle is not in the GitHub release.
+
+1. Open the release run, and download the artifact `google-play-bundle`. GitHub
+   deletes it after 30 days.
+2. Unzip it. Upload `app-release.aab` in the Play Console.
+
+Google Play refuses a build number that it already has. Increase the number after
+the `+` in `frontend/pubspec.yaml` for each release.
+
+**Before the first public release on Google Play**, select the existing Android key
+as the app signing key. Google makes a new key if you do not. An app from GitHub
+then cannot update from Google Play, and Google sign-in fails in the app from
+Google Play.
 
 ## Signing keys
 
@@ -256,8 +274,8 @@ name of a stored report.
 - A name on a report that a teammate edited with version 1.2.0 or older, at the time
   of the delete or without a network before it. The edit writes the old name again
   when it arrives.
-- A name on the reports of a team that removed the person, or on a report from
-  after the person left the team.
+- A name on a report from after the person left the team, or after the team
+  removed the person.
 - A name in a sheet that the team disconnected, in the version history of a sheet,
   or in an exported file.
 

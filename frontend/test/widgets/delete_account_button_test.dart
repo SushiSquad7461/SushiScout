@@ -110,6 +110,17 @@ void main() {
     expect(find.textContaining('not saved'), findsNothing);
   });
 
+  // Also a team that removed the person.
+  testWidgets('says that the name goes from old teams too', (tester) async {
+    await open(tester, name: 'Dana', teamId: null);
+    await openDialog(tester);
+    expect(find.textContaining('teams that you were in'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'my name'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('teams that you were in'), findsOneWidget);
+    expect(find.textContaining('your name stays'), findsNothing);
+  });
+
   // A team can share a tablet, and the name can be of another scout.
   testWidgets('shows the name of the device that it takes off', (tester) async {
     await open(tester, name: ' Dana ');

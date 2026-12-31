@@ -294,12 +294,18 @@ these rules:
   2. It looks for owned teams. A look before the mark is not safe, because a
      transfer can commit between the two.
   3. It leaves each team, as `leave_team` does. The `removedMembers` markers stay,
-     and they refuse the reports of an old token.
+     and they refuse the reports of an old token. The first `leave_team` wrote no
+     marker and left the team in the profile. `_finish_old_leave` finishes such a
+     leave, so that step 4 finds that team too.
   4. It clears the claim, and takes the name of the person off the reports
      (`_remove_names_from_reports`). Before step 3, an old token could add the
      name again. `on_match_written` then changes the rows in the sheet. It also
      lists the reports in `sheet_leases`, so a lost event loses no row. A failure
-     of that list must not stop the delete.
+     of that list must not stop the delete. The list changes the mark of a
+     report, but keeps its owner (`TabLease.mark_all`). An export that waits stops if
+     its mark is gone. An export that runs can have the old name, so it must not
+     remove the new mark. If you change the form of a mark, deploy
+     `on_match_written` before `delete_account`.
   5. It deletes the profile, and deletes the Auth account last.
 
   Only one call at a time can hold the mark, and only that call can take it back.
@@ -311,7 +317,8 @@ these rules:
   it, and `create_team`, `join_team`, and `transfer_team_ownership` delete it if
   the account still exists (`_clear_expired_mark`). The rules ignore a mark after
   70 minutes, because no token from before the delete is valid then. Keep both
-  times longer than the timeout of the function.
+  times longer than the timeout of the function. If the rules refuse the profile,
+  the sign-in must still open the team screen. The person can delete again there.
 
   If a step fails and the account still exists, the call takes the mark back, and
   the person can try again or keep the account. The reports stay with the team, and "Deleted scout" replaces the
@@ -319,9 +326,10 @@ these rules:
   looks for the name and the email address of the account, and for the scouter
   name that the app has stored. Capital letters and spaces do not matter. Two
   scouts with the same name in one team both lose it. It includes the teams that
-  the person left before, but only the reports from before the leave. It does not
-  include a team that removed the person. The person picks the name, so do not
-  remove these two limits. Do not add a uid to a report: this function
+  the person left before, and the teams that removed the person. In those teams, it
+  changes only the reports from before the leave or the removal. The person picks
+  the name, so do not remove this limit. A person can still take the name of a
+  teammate off the older reports. This is a known limit. Do not add a uid to a report: this function
   must then remove it. Use `_require_no_account_mark` in each new batch that can add a
   person to a team or make an owner.
 - `list_team_members` — an admin-only callable that returns the names,
@@ -568,6 +576,12 @@ or fewer.
     of the run, so one approval is enough. Their first step, `wait_for_builds`,
     stops the job if a test or a build did not succeed. Keep it first.
   - Put a new test or build job in the `NEEDED` list of that step.
+- **Google Play gets an app bundle, and GitHub gets an APK.** The `sign` job signs
+  both with the same key. `publish` must not add the bundle to the release,
+  because a phone cannot install it.
+- **The Android and Windows icons show Nori.** Run `dart run flutter_launcher_icons`
+  after a change in `assets/icon/`. Keep the art of `app_icon_foreground.png` in the
+  middle, because Android cuts the icon into a circle.
 - **The Windows certificate is self-signed.** Its name is "Sushi Squad 7461".
   No computer trusts it, so Windows still shows a warning for the app. The user
   plans MSIX and the Microsoft Store for 2.0.0.
@@ -667,13 +681,13 @@ or fewer.
 ## Testing
 
 - Run `flutter test` from `frontend/` to run the full Dart suite
-  (currently 1085 tests). The repository tests use `fake_cloud_firestore`.
+  (currently 1088 tests). The repository tests use `fake_cloud_firestore`.
 - `flutter test` skips `test/core/web_error_text_web_test.dart`, because it
   needs a browser. CI runs it. To run it yourself, use this command from
   `frontend/`: `dart run test:test -p chrome
   test/core/web_error_text_web_test.dart`.
 - Run `./venv/bin/python -m pytest tests/` from `functions/` to run the
-  Python suite (currently 392 tests). Thirty-four of these tests need the
+  Python suite (currently 399 tests). Thirty-five of these tests need the
   Firestore emulator, and pytest skips them without it. They make calls
   overlap, which the in-memory fakes cannot do. CI runs them in the
   `firestore-rules-test` job. After you change a membership callable or the
@@ -766,8 +780,19 @@ all three run on the matching file edit. Editing a generated
 **CI**: `.github/workflows/test.yml` runs the Flutter tests, the pytest
 suite, and the Firestore rules suite on every push and pull request to
 `master`. `.github/workflows/debug-build.yml` builds debug apps for Android,
-Windows, and the web when `frontend/` changes. It needs no approval. Do not
-give it a secret, because pull requests run it.
+Windows, iOS, macOS, and the web when `frontend/` changes. It needs no approval.
+Do not give it a secret, because pull requests run it.
+
+Keep these rules for the Apple builds:
+
+- The `ios` and `macos` jobs prove only that the apps compile. They do not sign
+  the apps, and they do not start them.
+- The iOS and macOS apps get their native libraries from Swift Package Manager.
+  Do not add a Podfile. Firebase 13 and later do not support CocoaPods.
+- After an update of a Firebase, Google Sign-In, or Sentry plugin, open the log of
+  both jobs. The step "Show the changes to the project" shows the new
+  `Package.resolved`. Commit that change, or the next build can use other versions.
+- Keep the iOS deployment target at 15.0 or higher. Firebase needs it.
 
 Keep these rules for the build time:
 
@@ -775,6 +800,12 @@ Keep these rules for the build time:
   each build extracts the whole Firebase C++ SDK (7 GB). If a new Firebase
   plugin fails to link on Windows, add its library to that script.
 - The Windows jobs do not cache Flutter. The restore is slower than a clone.
+- The `ios` and `macos` jobs use no cache. A cache of the Swift packages (1.1 GB) did
+  not make them faster. All caches share a limited space, and the Android build
+  needs it.
+- The `ios` and `macos` jobs use Intel runners. In December 2026, GitHub had too few
+  arm64 runners, and canceled jobs that waited for 15 minutes. The jobs took between
+  13 and 40 minutes, because the speed of the Intel runners varies.
 - Do not add a cache to `release.yml`. A changed cache
   could then change an app that people install.
 - In `release.yml`, the tests run in a separate `test` job.

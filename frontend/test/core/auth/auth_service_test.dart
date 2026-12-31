@@ -11,6 +11,7 @@ import 'package:frontend/core/auth/apple_sign_in_config.dart';
 import 'package:frontend/core/auth/auth_exceptions.dart';
 import 'package:frontend/core/auth/auth_service.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:mock_exceptions/mock_exceptions.dart';
 import 'package:mockito/annotations.dart';
 import 'package:mockito/mockito.dart';
 
@@ -264,6 +265,32 @@ void main() {
       expect(data['displayName'], 'Alice');
       expect(data['teamMemberships'], isEmpty);
       expect(data, isNot(contains('currentTeamId')));
+    });
+
+    // delete_account can stop after it deleted the profile. The rules then refuse
+    // a new one for 70 minutes, and the person must reach the delete button.
+    test('a refused user document does not stop the sign-in', () async {
+      firebaseAnswers(() async => credential);
+      whenCalling(Invocation.method(#set, null))
+          .on(firestore.doc('users/alice'))
+          .thenThrow(
+            FirebaseException(
+              plugin: 'cloud_firestore',
+              code: 'permission-denied',
+            ),
+          );
+      await signIn();
+      expect(await userDocument(), isNull);
+    });
+
+    test('another failure of the user document is still an error', () async {
+      firebaseAnswers(() async => credential);
+      whenCalling(Invocation.method(#set, null))
+          .on(firestore.doc('users/alice'))
+          .thenThrow(
+            FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'),
+          );
+      await expectLater(signIn(), throwsA(isA<AuthExceptionNetworkError>()));
     });
 
     test('a later sign-in keeps the teams', () async {
