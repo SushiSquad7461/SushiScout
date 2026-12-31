@@ -149,8 +149,8 @@ name of a stored report.
 - A name on a report that a teammate edited with version 1.2.0 or older, at the time
   of the delete or without a network before it. The edit writes the old name again
   when it arrives.
-- A name on the reports of a team that removed the person, or on a report from
-  after the person left the team.
+- A name on a report from after the person left the team, or after the team
+  removed the person.
 - A name in a sheet that the team disconnected, in the version history of a sheet,
   or in an exported file.
 

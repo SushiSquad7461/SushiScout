@@ -918,23 +918,21 @@ def _comparable_name(value) -> str:
 
 
 def _teams_left(db, uid: str) -> dict:
-    """The ids of the teams that a person left, and when. Not the teams that
-    removed them: the person picks the name that delete_account looks for, so
-    they could take the names of other people off the reports of that team."""
+    """The ids of the teams that a person left or that removed them, and when."""
     markers = [team.reference.collection('removedMembers').document(uid)
                for team in db.collection('teams').select([]).get()]
     found = {snap.reference.path.split('/')[1]: snap.to_dict() or {}
              for snap in (db.get_all(markers) if markers else ()) if snap.exists}
     return {team_id: marker['removedAt'] for team_id, marker in found.items()
-            if marker.get('removedBy') == uid and marker.get('removedAt')}
+            if marker.get('removedAt')}
 
 
 def _remove_names_from_reports(db, team_id: str, names: set, left_at) -> None:
     """Replace each of `names` on the reports of a team. on_match_written then
     changes the rows in the team's sheet.
 
-    Only on the reports from before `left_at`. The person could edit those as a
-    member. With the later ones too, somebody who left could still take the name
+    Only on the reports from before `left_at`. The person picks the name, so with
+    the later ones too, somebody who left or was removed could still take the name
     of a teammate off the new reports. `create_time` comes from the server."""
     reports = (db.collection('matches').where('teamId', '==', team_id)
                .select(['scouterName', 'eventId', 'isDeleted']).get())
@@ -986,9 +984,9 @@ def delete_account(req: https_fn.CallableRequest) -> dict:
     It reads no user id from the request. An owner must transfer or delete their
     team first. The reports stay with the team, without the name of this person.
     They hold no user id, so this looks for the name and the email address of the
-    account, and for the `scouterName` that the app has stored. That name gives
-    them no new power: a member can edit each report of their team, and this
-    changes only the reports from before they left.
+    account, and for the `scouterName` that the app has stored. The person picks
+    that name, so this changes only the reports from before they left the team or
+    were removed.
 
     The mark comes first, so nobody can give this person a team after the check
     for owned teams. The account goes last. If a step before that fails, the

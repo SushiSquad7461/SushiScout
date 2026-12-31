@@ -1039,12 +1039,16 @@ class TestDeleteAccount(_MemberManagementCase):
         self.assertEqual(self.nameOn('after'), 'Erin')
         self.assertEqual(self.nameOn('before'), 'Deleted scout')
 
-    def test_a_removed_person_changes_nothing_in_that_team(self):
-        """They pick the name, so they could take the name of anybody."""
+    def test_the_name_goes_from_a_team_that_removed_the_person(self):
+        """But not from a later report: they pick the name that this looks for."""
+        self.names(('before', 'teamA', 'Bob'), ('other', 'teamA', 'Dana'))
         self.call('remove_team_member', 'alice', {'teamId': 'teamA', 'userId': 'bob'})
-        self.names(('removed', 'teamA', 'Dana'))
-        self.delete(scouterName='Dana')
-        self.assertEqual(self.nameOn('removed'), 'Dana')
+        after = self.db.collection('matches').document('after')
+        after.set({'teamId': 'teamA', 'scouterName': 'Bob'})
+        self.delete()
+        self.assertEqual(self.nameOn('before'), 'Deleted scout')
+        self.assertEqual(self.nameOn('other'), 'Dana')
+        self.assertEqual(self.nameOn('after'), 'Bob')
 
     def test_a_leave_from_before_the_markers_is_finished(self):
         """The first leave_team wrote no marker, and left the team in the profile
@@ -1062,10 +1066,10 @@ class TestDeleteAccount(_MemberManagementCase):
         """The token still names the team for an hour."""
         old = dict(self.claims['bob'])
         self.call('remove_team_member', 'alice', {'teamId': 'teamA', 'userId': 'bob'})
-        self.names(('removed', 'teamA', 'Dana'))
-        self.call('delete_account', 'bob', {'scouterName': 'Dana'}, teams=old)
-        self.assertEqual(self.db.docs['teams/teamA/removedMembers/bob']['removedBy'], 'alice')
-        self.assertEqual(self.nameOn('removed'), 'Dana')
+        marker = copy.deepcopy(self.db.docs['teams/teamA/removedMembers/bob'])
+        self.call('delete_account', 'bob', {}, teams=old)
+        # The time in it is the limit for the reports, so it must not move.
+        self.assertEqual(self.db.docs['teams/teamA/removedMembers/bob'], marker)
 
     def test_a_report_that_arrives_before_the_leave_loses_the_name(self):
         with self.during('_owned_teams', lambda: self.names(('late', 'teamA', 'Bob'))):

@@ -304,9 +304,9 @@ these rules:
   looks for the name and the email address of the account, and for the scouter
   name that the app has stored. Capital letters and spaces do not matter. Two
   scouts with the same name in one team both lose it. It includes the teams that
-  the person left before, but only the reports from before the leave. It does not
-  include a team that removed the person. The person picks the name, so do not
-  remove these two limits. Do not add a uid to a report: this function
+  the person left before, and the teams that removed the person. In those teams, it
+  changes only the reports from before the leave or the removal. The person picks
+  the name, so do not remove this limit. Do not add a uid to a report: this function
   must then remove it. Use `_require_no_account_mark` in each new batch that can add a
   person to a team or make an owner.
 - `list_team_members` — an admin-only callable that returns the names,
