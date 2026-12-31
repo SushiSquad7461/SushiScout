@@ -94,9 +94,11 @@ def convert(data, event_key: str) -> dict:
                 {k: v for k, v in values.items() if v is not None})
     except (KeyError, TypeError, ValueError, AttributeError) as e:
         raise ImportProblem(f'the file does not have the expected shape: {e!r}') from e
-    if not matches:
-        raise ImportProblem('the file holds no match results')
     seen = {key for teams in matches.values() for row in teams.values() for key in row}
+    metrics = [m for m in METRICS[year] if m['key'] in seen]
+    # A lineup alone is no result. It must not replace the results that apps have.
+    if not metrics:
+        raise ImportProblem('the file holds no match results')
     return {
         'format': FORMAT,
         'eventKey': event_key,
@@ -104,7 +106,7 @@ def convert(data, event_key: str) -> dict:
         'updatedAt': str(updated),
         'minTrackedS': MIN_TRACKED_S,
         # The scouting export has no points and no shots.
-        'metrics': [m for m in METRICS[year] if m['key'] in seen],
+        'metrics': metrics,
         'matches': matches,
     }
 
@@ -115,6 +117,13 @@ def _version(data, key: str, known: set):
 
 
 def _showcase_rows(data):
+    # The website leaves out a team file that it cannot read. Without the lineup, the
+    # app then says that the team was not in its matches.
+    for match in data['event']['matches']:
+        for alliance in ('red', 'blue'):
+            for team in match[alliance]:
+                if team is not None:
+                    yield team, {'match_key': match['match_key'], 'alliance': alliance}
     for team in data['teams']:
         for row in team['matches']:
             yield team['team_number'], row
@@ -175,11 +184,13 @@ def describe(results: dict):
     rows = [row for teams in results['matches'].values() for row in teams.values()]
     teams = {team for lineup in results['matches'].values() for team in lineup}
     quals = sum('_qm' in key for key in results['matches'])
-    barely = sum(row.get('tracked_s', 0) < MIN_TRACKED_S for row in rows)
+    tracked = [row['tracked_s'] for row in rows if 'tracked_s' in row]
+    barely = sum(seconds < MIN_TRACKED_S for seconds in tracked)
     print(f'{results["eventKey"]}, from {results["source"]}, updated {results["updatedAt"]}\n'
           f'  {len(results["matches"])} matches ({quals} qualification), {len(teams)} teams, '
           f'{len(rows)} robot results\n'
-          f'  {barely} robot results have less than {MIN_TRACKED_S} s of tracking\n'
+          f'  {barely} robot results have less than {MIN_TRACKED_S} s of tracking, '
+          f'and {len(rows) - len(tracked)} do not give the time\n'
           f'  metrics: {", ".join(m["label"] for m in results["metrics"])}\n'
           f'  size: {len(to_json(results).encode()) // 1000} kB')
 

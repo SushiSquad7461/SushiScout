@@ -27,7 +27,9 @@ def showcase():
     return {
         'schema': 'parallax.showcase.event_export', 'version': 1, 'event_key': '2026cur',
         'sections': ['summary'],
-        'event': {'year': 2026, 'generated_at': '2026-12-22T21:30:32+00:00'},
+        'event': {'year': 2026, 'generated_at': '2026-12-22T21:30:32+00:00', 'matches': [
+            {'match_key': '2026cur_qm1', 'red': [9991, None, None], 'blue': [9992, None, None]},
+            {'match_key': '2026cur_sf4m1', 'red': [None] * 3, 'blue': [9991, None, None]}]},
         'teams': [
             {'team_number': 9991, 'matches': [row('qm1', 'red'), row('sf4m1', 'blue')]},
             {'team_number': 9992, 'matches': [row('qm1', 'blue', tracked_s=1.5, avg_speed_mps=None)]},
@@ -64,6 +66,15 @@ class TestConvert(unittest.TestCase):
         self.assertEqual(results['matches']['2026cur_qm1']['9991'], {
             'alliance': 'red', 'tracked_s': 100.5, 'avg_speed_mps': 1.2, 'cycles': 4,
             'opp_side_s': 0.0, 'points': 55.5, 'shots': 60, 'def_s': 3.0})
+
+    def test_a_team_that_the_website_left_out_is_still_in_the_match(self):
+        data = showcase()
+        del data['teams'][1]
+        robots = script.convert(data, '2026cur')['matches']['2026cur_qm1']
+        self.assertEqual(robots['9992'], {'alliance': 'blue'})
+
+    def test_a_lineup_without_a_metric_is_no_result(self):
+        self.refuses({**scouting_export(), 'envelopes': []}, 'no match results')
 
     def test_a_missing_value_does_not_become_zero(self):
         robot = script.convert(showcase(), '2026cur')['matches']['2026cur_qm1']['9992']
@@ -104,7 +115,7 @@ class TestConvert(unittest.TestCase):
         self.refuses(data, 'not a match of')
 
     def test_it_refuses_another_season(self):
-        self.refuses({**showcase(), 'event': {'year': 2025, 'generated_at': ''}}, '2025 game')
+        self.refuses({**showcase(), 'event': {**showcase()['event'], 'year': 2025}}, '2025 game')
 
     def test_the_scout_fields_exist(self):
         fields = {f['key'] for f in games.load_files().games['frc-2026'].fields}
@@ -127,6 +138,12 @@ class TestCommands(unittest.TestCase):
         with patch.object(script.store, 'request') as request:
             self.assertIn('2 matches (1 qualification), 2 teams', self.run_script('check'))
         request.assert_not_called()
+
+    def test_an_unknown_tracked_time_does_not_count_as_little_tracking(self):
+        data = scouting_export()
+        data['envelopes'] = [e for e in data['envelopes'] if e['metric'] != 'movement']
+        self.assertIn('0 robot results have less than 30 s of tracking, and 2 do not give the time',
+                      self.run_script('check', data=data))
 
     def test_publish_writes_only_its_own_document(self):
         text = script.to_json(script.convert(showcase(), '2026cur'))

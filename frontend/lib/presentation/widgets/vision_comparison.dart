@@ -28,6 +28,7 @@ class VisionComparison extends StatelessWidget {
     );
     final robots = results.qualification(report.matchNumber);
     final robot = robots?[report.teamNumber];
+    final trackedSeconds = robot?.trackedSeconds;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -43,7 +44,8 @@ class VisionComparison extends StatelessWidget {
         else ...[
           if (robot.alliance != report.alliance.toLowerCase())
             _Warning('The tracker has this robot on ${robot.alliance}.'),
-          if (robot.trackedSeconds < results.minTrackedSeconds)
+          if (trackedSeconds != null &&
+              trackedSeconds < results.minTrackedSeconds)
             const _Warning(
               'The cameras almost never saw this robot. Do not trust these '
               'values.',
@@ -51,8 +53,8 @@ class VisionComparison extends StatelessWidget {
           _table(theme, robot),
           const SizedBox(height: AppTheme.spacingSm),
           Text(
-            'Tracked for ${_number(robot.trackedSeconds)} s. The tracker loses '
-            'robots and can mix them up.',
+            '${trackedSeconds == null ? 'The tracked time is not known.' : 'Tracked for ${_number(trackedSeconds)} s.'} '
+            'The tracker loses robots and can mix them up.',
             style: faint,
           ),
         ],

@@ -43,6 +43,7 @@ final _stored = jsonEncode({
         'cycles': 0,
       },
       '9992': {'alliance': 'blue', 'tracked_s': 1.5, 'points': 7.1},
+      '9994': {'alliance': 'blue', 'cycles': 5},
     },
     '2026cur_sf8m1': {
       '9993': {'alliance': 'red', 'tracked_s': 100, 'cycles': 7},
@@ -151,6 +152,14 @@ void main() {
   ) async {
     await _show(tester, _report(team: 9992, alliance: 'Blue'));
     expect(find.textContaining('almost never saw'), findsOneWidget);
+  });
+
+  testWidgets('does not warn if the tracked time is not known', (tester) async {
+    await _show(tester, _report(team: 9994, alliance: 'Blue'));
+    expect(_row(tester, 'Cycles'), ('–', '5'));
+    expect(find.byIcon(Icons.warning_rounded), findsNothing);
+    expect(find.textContaining('tracked time is not known'), findsOneWidget);
+    expect(find.textContaining('Tracked for'), findsNothing);
   });
 
   testWidgets('warns if the alliances differ', (tester) async {

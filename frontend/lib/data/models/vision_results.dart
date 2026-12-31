@@ -30,7 +30,8 @@ class VisionRobot {
   /// Null if the tracker has no value. That is not the same as 0.
   num? operator [](String key) => asNum(_values[key]);
 
-  num get trackedSeconds => this['tracked_s'] ?? 0;
+  /// Null if the data does not give it. Then the robot can still be well tracked.
+  num? get trackedSeconds => this['tracked_s'];
 }
 
 /// The results of a video tracker for one event, as `scripts/parallax.py` stores
