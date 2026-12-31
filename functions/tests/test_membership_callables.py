@@ -1062,6 +1062,30 @@ class TestDeleteAccount(_MemberManagementCase):
         self.assertEqual(self.nameOn('old'), 'Deleted scout')
         self.assertEqual(self.nameOn('other'), 'Erin')
 
+    def test_a_failure_does_not_finish_half_of_an_old_leave(self):
+        """With a marker, the rules refuse the team. If the profile still names
+        it, the app cannot open, and the person cannot delete again."""
+        del self.db.docs['teams/teamB/members/bob']
+        real = FakeFirestore.commit
+
+        def commit(db, writes):
+            profile = copy.deepcopy(db.docs['users/bob'])
+            before = dict(db.docs)
+            real(db, writes)
+            if 'teamB' in profile['teamMemberships'] and (
+                    'teamB' not in db.docs['users/bob']['teamMemberships']):
+                db.docs.clear()
+                db.docs.update(before)
+                raise ServiceUnavailable('no answer')
+        with patch.object(FakeFirestore, 'commit', commit), \
+                self.assertRaises(ServiceUnavailable):
+            self.delete()
+        self.assertIn('teamB', self.db.docs['users/bob']['teamMemberships'])
+        self.assertNotIn('teams/teamB/removedMembers/bob', self.db.docs)
+        self.delete()
+        self.assertNotIn('users/bob', self.db.docs)
+        self.assertIn('teams/teamB/removedMembers/bob', self.db.docs)
+
     def test_an_old_token_does_not_undo_a_removal(self):
         """The token still names the team for an hour."""
         old = dict(self.claims['bob'])

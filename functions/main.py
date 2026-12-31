@@ -749,13 +749,16 @@ def _finish_old_leave(db, team_id: str, uid: str) -> None:
     the token is only old."""
     marker_ref = (db.collection('teams').document(team_id)
                   .collection('removedMembers').document(uid))
-    if not marker_ref.get().exists:
-        marker_ref.set({'removedAt': firestore.SERVER_TIMESTAMP, 'removedBy': uid})
-    # Last. If this fails, the next call finds the team in the profile again.
     user_ref = db.collection('users').document(uid)
     user_snap = user_ref.get()
+    # One commit. With only the marker, the rules refuse a team that the profile
+    # still names. The app then cannot open, and the person cannot delete again.
+    batch = db.batch()
+    if not marker_ref.get().exists:
+        batch.set(marker_ref, {'removedAt': firestore.SERVER_TIMESTAMP, 'removedBy': uid})
     if team_id in ((user_snap.to_dict() or {}).get('teamMemberships') or {}):
-        user_ref.set(_user_without_team(user_snap, team_id), merge=True)
+        batch.set(user_ref, _user_without_team(user_snap, team_id), merge=True)
+    batch.commit()
 
 
 def _retry_on_conflict(attempt):

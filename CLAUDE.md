@@ -306,7 +306,8 @@ these rules:
   scouts with the same name in one team both lose it. It includes the teams that
   the person left before, and the teams that removed the person. In those teams, it
   changes only the reports from before the leave or the removal. The person picks
-  the name, so do not remove this limit. Do not add a uid to a report: this function
+  the name, so do not remove this limit. A person can still take the name of a
+  teammate off the older reports. This is a known limit. Do not add a uid to a report: this function
   must then remove it. Use `_require_no_account_mark` in each new batch that can add a
   person to a team or make an owner.
 - `list_team_members` — an admin-only callable that returns the names,
@@ -659,7 +660,7 @@ or fewer.
   `frontend/`: `dart run test:test -p chrome
   test/core/web_error_text_web_test.dart`.
 - Run `./venv/bin/python -m pytest tests/` from `functions/` to run the
-  Python suite (currently 387 tests). Thirty-five of these tests need the
+  Python suite (currently 388 tests). Thirty-five of these tests need the
   Firestore emulator, and pytest skips them without it. They make calls
   overlap, which the in-memory fakes cannot do. CI runs them in the
   `firestore-rules-test` job. After you change a membership callable or the
