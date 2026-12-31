@@ -739,6 +739,28 @@ def _commit_leave(db, team_id: str, member_snap) -> str | None:
     return user_update['currentTeamId']
 
 
+def _finish_old_leave(db, team_id: str, uid: str) -> None:
+    """Finish a leave from before the `removedMembers` markers, for
+    delete_account. That leave deleted the member document only, so the profile
+    and the claim still name the team, and the rules let the person in.
+
+    Call this only for a team that the profile or the token names. The server
+    writes both. With a marker, the person left or was removed since then, and
+    the token is only old."""
+    marker_ref = (db.collection('teams').document(team_id)
+                  .collection('removedMembers').document(uid))
+    user_ref = db.collection('users').document(uid)
+    user_snap = user_ref.get()
+    # One commit. With only the marker, the rules refuse a team that the profile
+    # still names. The app then cannot open, and the person cannot delete again.
+    batch = db.batch()
+    if not marker_ref.get().exists:
+        batch.set(marker_ref, {'removedAt': firestore.SERVER_TIMESTAMP, 'removedBy': uid})
+    if team_id in ((user_snap.to_dict() or {}).get('teamMemberships') or {}):
+        batch.set(user_ref, _user_without_team(user_snap, team_id), merge=True)
+    batch.commit()
+
+
 def _retry_on_conflict(attempt):
     """Run `attempt`, and run it again if its write precondition fails, or if
     Firestore stops the write because another call locks the same documents.
@@ -899,23 +921,21 @@ def _comparable_name(value) -> str:
 
 
 def _teams_left(db, uid: str) -> dict:
-    """The ids of the teams that a person left, and when. Not the teams that
-    removed them: the person picks the name that delete_account looks for, so
-    they could take the names of other people off the reports of that team."""
+    """The ids of the teams that a person left or that removed them, and when."""
     markers = [team.reference.collection('removedMembers').document(uid)
                for team in db.collection('teams').select([]).get()]
     found = {snap.reference.path.split('/')[1]: snap.to_dict() or {}
              for snap in (db.get_all(markers) if markers else ()) if snap.exists}
     return {team_id: marker['removedAt'] for team_id, marker in found.items()
-            if marker.get('removedBy') == uid and marker.get('removedAt')}
+            if marker.get('removedAt')}
 
 
 def _remove_names_from_reports(db, team_id: str, names: set, left_at) -> None:
     """Replace each of `names` on the reports of a team. on_match_written then
     changes the rows in the team's sheet.
 
-    Only on the reports from before `left_at`. The person could edit those as a
-    member. With the later ones too, somebody who left could still take the name
+    Only on the reports from before `left_at`. The person picks the name, so with
+    the later ones too, somebody who left or was removed could still take the name
     of a teammate off the new reports. `create_time` comes from the server."""
     reports = (db.collection('matches').where('teamId', '==', team_id)
                .select(['scouterName', 'eventId', 'isDeleted']).get())
@@ -967,9 +987,9 @@ def delete_account(req: https_fn.CallableRequest) -> dict:
     It reads no user id from the request. An owner must transfer or delete their
     team first. The reports stay with the team, without the name of this person.
     They hold no user id, so this looks for the name and the email address of the
-    account, and for the `scouterName` that the app has stored. That name gives
-    them no new power: a member can edit each report of their team, and this
-    changes only the reports from before they left.
+    account, and for the `scouterName` that the app has stored. The person picks
+    that name, so this changes only the reports from before they left the team or
+    were removed.
 
     The mark comes first, so nobody can give this person a team after the check
     for owned teams. The account goes last. If a step before that fails, the
@@ -984,8 +1004,8 @@ def delete_account(req: https_fn.CallableRequest) -> dict:
         team_ref = db.collection('teams').document(team_id)
         member_snap = team_ref.collection('members').document(uid).get()
         if not member_snap.exists:
-            return
-        if team_ref.get().exists:
+            _finish_old_leave(db, team_id, uid)
+        elif team_ref.get().exists:
             _commit_leave(db, team_id, member_snap)
         else:
             # Somebody deleted the team in the Firebase console, which leaves

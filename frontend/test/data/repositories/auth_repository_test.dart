@@ -1,7 +1,6 @@
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/core/auth/auth_exceptions.dart';
 import 'package:frontend/core/auth/auth_service.dart';
 import 'package:frontend/data/repositories/auth_repository.dart';
 
@@ -96,14 +95,13 @@ void main() {
   group('signInWithGoogle', () {
     test('returns the profile of the person', () async {
       await firestore.doc('users/alice').set({'email': 'alice@x.org'});
-      expect((await repository().signInWithGoogle()).id, 'alice');
+      expect((await repository().signInWithGoogle())?.id, 'alice');
     });
 
-    test('throws if the person has no document', () async {
-      await expectLater(
-        repository().signInWithGoogle(),
-        throwsA(isA<AuthExceptionUserNotFound>()),
-      );
+    // The rules can refuse the document after a deletion that stopped. An error
+    // here would keep the person away from the delete button.
+    test('a person without a document is still signed in', () async {
+      expect(await repository().signInWithGoogle(), isNull);
     });
   });
 }

@@ -74,13 +74,20 @@ class AuthService {
     final doc = await userRef.get();
 
     if (!doc.exists) {
-      await userRef.set({
-        'email': user.email ?? '',
-        'displayName': user.displayName,
-        'teamMemberships': {},
-        'createdAt': Timestamp.fromDate(DateTime.now()),
-        'lastLoginAt': Timestamp.fromDate(DateTime.now()),
-      });
+      try {
+        await userRef.set({
+          'email': user.email ?? '',
+          'displayName': user.displayName,
+          'teamMemberships': {},
+          'createdAt': Timestamp.fromDate(DateTime.now()),
+          'lastLoginAt': Timestamp.fromDate(DateTime.now()),
+        });
+      } on FirebaseException catch (e) {
+        // An account deletion stopped after it deleted the profile, and the
+        // rules refuse a new one for 70 minutes. Without a profile, the app
+        // opens the team screen, where the person can delete the account again.
+        if (e.code != 'permission-denied') rethrow;
+      }
     } else {
       await userRef.update({
         'lastLoginAt': Timestamp.fromDate(DateTime.now()),

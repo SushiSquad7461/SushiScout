@@ -49,7 +49,8 @@ class _DeleteAccountButtonState extends ConsumerState<DeleteAccountButton> {
           'This deletes your account, your name, and your email address, and '
               'takes you out of every team. You cannot undo it.',
           if (name.isNotEmpty)
-            'It also removes the name "$name" from the reports of your teams.'
+            'It also removes the name "$name" from the reports of your teams '
+                'and the teams that you were in before.'
                 '${ask ? '' : ' If that is not your name, cancel and change '
                           'it in the settings first.'}',
           'If you own a team, transfer or delete it first.',
@@ -98,7 +99,7 @@ class _DeleteAccountButtonState extends ConsumerState<DeleteAccountButton> {
       scrollable: true,
       content: const Text(
         'This device uses that name for new reports. If it is yours, it is '
-        'removed from the reports of the teams that you were in.',
+        'removed from the reports of all the teams that you were in.',
       ),
       actions: [
         TextButton(

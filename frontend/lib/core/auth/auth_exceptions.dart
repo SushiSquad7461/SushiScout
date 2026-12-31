@@ -35,10 +35,6 @@ class AuthExceptionNotSignedIn extends AuthException {
   const AuthExceptionNotSignedIn() : super('User is not signed in');
 }
 
-class AuthExceptionUserNotFound extends AuthException {
-  const AuthExceptionUserNotFound() : super('User profile not found');
-}
-
 class AuthExceptionTeamNotFound extends AuthException {
   const AuthExceptionTeamNotFound() : super('Team not found');
 }

@@ -62,6 +62,30 @@ class TestLeaseOnEmulator(unittest.TestCase):
         self.assertEqual(max(most), 1)
         self.assertFalse(self.db.collection('sheet_leases').document(f'{self.book_id}_evt%2F1').get().exists)
 
+    def test_a_list_of_reports_stops_no_export_that_waits(self):
+        exports = {f'r{n}': TabLease(self.new_client(), self.book_id, 'evt') for n in range(8)}
+        reports = [*exports, 'lost1', 'lost2']
+        errors = []
+
+        def run(action):
+            try:
+                main._retry_transient(action)
+            except Exception as e:  # noqa: BLE001 — a thread cannot fail the test itself
+                errors.append(e)
+
+        actions = [lambda i=i, lease=lease: lease.mark(i) for i, lease in exports.items()]
+        actions.insert(4, lambda: TabLease(self.new_client(), self.book_id, 'evt').mark_all(reports))
+        threads = [threading.Thread(target=run, args=(action,)) for action in actions]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=50)
+        self.assertEqual(errors, [])
+        for report_id, lease in exports.items():
+            waiting = lease.acquire(time.time() + 10, report_id)
+            self.assertEqual(set(waiting or ()), set(reports), report_id)
+            lease.release({})
+
     def test_expiry_and_ownership(self):
         slow, fast = (TabLease(self.db, self.book_id, 'evt') for _ in range(2))
         with patch('services.sheet_lease.LEASE_SECONDS', 1):
