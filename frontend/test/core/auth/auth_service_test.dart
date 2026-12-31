@@ -617,6 +617,35 @@ void main() {
         expect(browser.cancels, 1);
       });
 
+      // Apple never sends the name again.
+      testWidgets('a late answer of Firebase keeps the name', (tester) async {
+        final late = Completer<UserCredential>();
+        when(user.displayName).thenReturn(null);
+        when(mockAuth.currentUser).thenReturn(user);
+        when(
+          mockAuth.signInWithCredential(any),
+        ).thenAnswer((_) => late.future);
+        Object? error;
+        unawaited(
+          service(
+            AppleFlow.browser,
+            browser: _Browser(
+              () async => const AppleBrowserResult(
+                idToken: 'token',
+                rawNonce: 'raw',
+                name: 'Zoë Li',
+              ),
+            ),
+          ).signInWithApple().catchError((Object e) => error = e),
+        );
+        await tester.pump(const Duration(seconds: 20));
+        expect(error, isA<AuthExceptionNetworkError>());
+        late.complete(credential);
+        await tester.pumpAndSettle();
+        verify(user.updateDisplayName('Zoë Li')).called(1);
+        expect((await userDocument())!['displayName'], 'Zoë Li');
+      });
+
       // The plugin never answers without a network.
       testWidgets('no answer of Firebase is a network error', (tester) async {
         when(
@@ -719,6 +748,31 @@ void main() {
         expect(await appleService(flow).hasAppleAccess(), isTrue);
         signedInWith(['email', 'google.com']);
         expect(await appleService(flow).hasAppleAccess(), isFalse);
+      }
+    });
+
+    // The person can use Apple for the first time on another device. The token
+    // on this device does not know that for up to an hour.
+    test('does not trust the token on the device', () async {
+      signedInWith(['google.com']);
+      final old = await user.getIdTokenResult();
+      signedInWith(['google.com', 'apple.com']);
+      when(user.getIdTokenResult(false)).thenAnswer((_) async => old);
+      expect(await appleService(AppleFlow.plugin).hasAppleAccess(), isTrue);
+    });
+
+    // The answer to an earlier delete got lost, and the account is gone. The
+    // server must get the second call, or the person never gets an answer.
+    test('uses the old token if the account is gone', () async {
+      for (final (providers, used) in [
+        (['google.com'], isFalse),
+        (['apple.com'], isTrue),
+      ]) {
+        signedInWith(providers);
+        when(user.getIdTokenResult(true)).thenAnswer(
+          (_) async => throw FirebaseAuthException(code: 'user-not-found'),
+        );
+        expect(await appleService(AppleFlow.browser).hasAppleAccess(), used);
       }
     });
 

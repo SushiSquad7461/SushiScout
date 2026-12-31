@@ -9,6 +9,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'apple_browser_sign_in.dart';
 import 'apple_sign_in_config.dart';
 import 'auth_exceptions.dart';
+import 'windows_token.dart' show refusedSession;
 import '../../data/models/user_profile.dart';
 
 class AuthService {
@@ -124,16 +125,29 @@ class AuthService {
     final answer = await _appleBrowser.signIn();
     // Not `AppleAuthProvider.credentialWithIDToken`: the Windows plugin does
     // not know its sign-in method, and sends an empty credential.
-    final result = await _auth
-        .signInWithCredential(
-          OAuthProvider('apple.com').credential(
-            idToken: answer.idToken,
-            rawNonce: answer.rawNonce,
-          ),
-        )
-        .timeout(_answerLimit);
-    final user = result.user!;
-    final name = answer.name;
+    final signIn = _auth.signInWithCredential(
+      OAuthProvider('apple.com').credential(
+        idToken: answer.idToken,
+        rawNonce: answer.rawNonce,
+      ),
+    );
+    final UserCredential result;
+    try {
+      result = await signIn.timeout(_answerLimit);
+    } on TimeoutException {
+      // A late answer still signs the person in, and Apple never sends the name
+      // again. So store it then.
+      unawaited(
+        signIn
+            .then((late) => _storeAppleProfile(late.user!, answer.name))
+            .catchError((_) {}),
+      );
+      rethrow;
+    }
+    await _storeAppleProfile(result.user!, answer.name);
+  }
+
+  Future<void> _storeAppleProfile(User user, String? name) async {
     if (name != null && (user.displayName ?? '').isEmpty) {
       try {
         // The list of the team members shows this one.
@@ -229,11 +243,23 @@ class AuthService {
     if (!isAppleSignInSupported) return false;
     final user = _auth.currentUser;
     if (user == null) return false;
-    // Not `providerData`: that list is empty on Windows.
-    final token = await user.getIdTokenResult().timeout(
-      _answerLimit,
-      onTimeout: () => throw const AuthExceptionNetworkError(),
-    );
+    // Not `providerData`: that list is empty on Windows. A new token, because the
+    // person can use Apple or create a team on another device, and the old token
+    // does not know that for up to an hour. `requireNoOwnedTeam` needs it too.
+    Future<IdTokenResult> tokenOf({required bool isNew}) =>
+        user.getIdTokenResult(isNew).timeout(
+          _answerLimit,
+          onTimeout: () => throw const AuthExceptionNetworkError(),
+        );
+    IdTokenResult token;
+    try {
+      token = await tokenOf(isNew: true);
+    } on FirebaseAuthException catch (e) {
+      if (!refusedSession.contains(e.code)) rethrow;
+      // An earlier delete can have worked, with its answer lost. The server
+      // accepts the old token, and gives that answer again.
+      token = await tokenOf(isNew: false);
+    }
     final identities =
         (_claimsOf(token)['firebase'] as Map?)?['identities'] as Map?;
     return identities != null && identities.containsKey('apple.com');
