@@ -15,6 +15,7 @@ import 'data/repositories/firestore_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'data/local/preferences.dart';
 import 'data/repositories/providers.dart';
+import 'data/repositories/vision_results_repository.dart';
 import 'data/repositories/rejected_writes.dart';
 import 'presentation/providers/auth_provider.dart';
 import 'presentation/providers/live_games_provider.dart';
@@ -79,6 +80,10 @@ Future<void> _startApp() async {
       ),
       gameCatalogProvider.overrideWith(
         (ref) => ref.watch(liveGameCatalogProvider),
+      ),
+      visionResultsProvider.overrideWith(
+        (ref, eventKey) =>
+            watchVisionResults(FirebaseFirestore.instance, eventKey),
       ),
       firestoreRepositoryProvider.overrideWith((ref) {
         final teamId = ref.watch(activeTeamIdProvider);

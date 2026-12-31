@@ -338,6 +338,7 @@ const everyDocument = {
   'users/alice': { displayName: 'Alice' },
   'config/app': { minSyncVersion: 1 },
   'config/games': { json: '{}' },
+  'vision_results/2026cur': { json: '{}' },
   'tba_cache/2026casf': { matches: [] },
   'ftc_cache/USCASF': { matches: [] },
   'schedules/2026casf_qm1': { matchNumber: 1 },
@@ -496,6 +497,7 @@ describe('collections that only the server writes', () => {
   test.each([
     'config/app',
     'config/games',
+    'vision_results/2026cur',
     'tba_cache/2026casf',
     'ftc_cache/USCASF',
     'schedules/2026casf_qm1',
