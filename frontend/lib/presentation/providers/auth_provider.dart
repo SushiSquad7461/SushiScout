@@ -391,11 +391,12 @@ class AuthNotifier extends Notifier<AuthState> {
   }
 
   /// Deletes the account of this person for good, then signs out. The server
-  /// refuses a person who owns a team.
+  /// refuses a person who owns a team. [otherNames] are names that the person
+  /// used on reports, and that this device does not know.
   ///
   /// Works like [joinTeamInApp]: it throws, and never sets a loading or error
   /// status, because the screen that calls it must stay open.
-  Future<void> deleteAccount() async {
+  Future<void> deleteAccount({List<String> otherNames = const []}) async {
     if (state.userId == null) return;
     await _waitForUploads('delete your account');
 
@@ -406,6 +407,7 @@ class AuthNotifier extends Notifier<AuthState> {
           .read(teamRepositoryProvider)
           .deleteAccount(
             scouterName: ref.read(settingsProvider)[PrefKeys.scouterName] ?? '',
+            otherNames: otherNames,
           );
     } catch (_) {
       // The server can stop halfway, with this person out of some teams.

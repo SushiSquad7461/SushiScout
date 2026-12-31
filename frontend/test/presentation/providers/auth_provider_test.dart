@@ -1078,12 +1078,15 @@ void main() {
         container
             .read(rejectedWritesProvider.notifier)
             .add(refusedReport()); // the dialog warned about this one
-        await notifier().deleteAccount();
+        await notifier().deleteAccount(otherNames: ['Ally']);
         await pumpEventQueue();
 
         verifyInOrder([
           teamRepository.waitForUploads(then: 'delete your account'),
-          teamRepository.deleteAccount(scouterName: 'Alice'),
+          teamRepository.deleteAccount(
+            scouterName: 'Alice',
+            otherNames: ['Ally'],
+          ),
           authRepository.signOut(),
         ]);
         verifyNoProfileWrite();

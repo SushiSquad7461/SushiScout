@@ -26,6 +26,15 @@ class _DeleteAccountButtonState extends ConsumerState<DeleteAccountButton> {
   bool _deleting = false;
   String? _error;
 
+  /// Stays after a failure, so the person does not type the names again.
+  final _otherNamesCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _otherNamesCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _delete() async {
     final unsaved = unsavedReportsWarning(
       ref.read(rejectedWritesProvider).length,
@@ -59,9 +68,28 @@ class _DeleteAccountButtonState extends ConsumerState<DeleteAccountButton> {
         ].join('\n\n'),
         word: 'delete',
         fieldLabel: 'type delete',
+        question: TextField(
+          controller: _otherNamesCtrl,
+          minLines: 1,
+          maxLines: 4,
+          keyboardType: TextInputType.multiline,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(
+            labelText: 'other names (optional)',
+            helperText:
+                'Did you use other names on reports? Enter one on each line, and '
+                'only your own. They are removed too.',
+            helperMaxLines: 4,
+          ),
+        ),
       ),
     );
     if (confirmed != true || !mounted) return;
+    // Lines, because a comma can be part of a name.
+    final otherNames = [
+      for (final line in _otherNamesCtrl.text.split('\n'))
+        if (line.trim().isNotEmpty) line.trim(),
+    ];
 
     setState(() {
       _deleting = true;
@@ -80,7 +108,9 @@ class _DeleteAccountButtonState extends ConsumerState<DeleteAccountButton> {
       // The server takes the stored name off the reports, so clear the name of
       // another scout first.
       if (!isMine) await ref.read(settingsProvider.notifier).setScouterName('');
-      await ref.read(authProvider.notifier).deleteAccount();
+      await ref
+          .read(authProvider.notifier)
+          .deleteAccount(otherNames: otherNames);
       // The sign-in screen is now below. This widget can be gone already.
       if (navigator.mounted) navigator.popUntil((route) => route.isFirst);
     } catch (e) {

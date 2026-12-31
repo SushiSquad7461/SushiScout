@@ -312,8 +312,11 @@ class TeamRepository {
   /// and its message names the team. A second call is safe.
   ///
   /// The server takes the name and the email address of the account off the
-  /// reports. [scouterName] is one more name to take off.
-  Future<void> deleteAccount({required String scouterName}) async {
+  /// reports. [scouterName] and [otherNames] are more names to take off.
+  Future<void> deleteAccount({
+    required String scouterName,
+    List<String> otherNames = const [],
+  }) async {
     try {
       final callable = _functions.httpsCallable(
         'delete_account',
@@ -323,7 +326,10 @@ class TeamRepository {
       await traced(
         'delete_account',
         'function.call',
-        () => callable.call<dynamic>({'scouterName': scouterName}),
+        () => callable.call<dynamic>({
+          'scouterName': scouterName,
+          'otherNames': otherNames,
+        }),
       );
     } on FirebaseFunctionsException catch (e) {
       switch (e.code) {

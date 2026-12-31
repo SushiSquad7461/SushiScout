@@ -203,10 +203,13 @@ void main() {
     group('deleteAccount', () {
       // The server takes the account from the token, and nothing else.
       test('sends no user id', () async {
-        await repo.deleteAccount(scouterName: 'Al');
+        await repo.deleteAccount(scouterName: 'Al', otherNames: ['Ally']);
         final (name, data) = functions.calls.single;
         expect(name, 'delete_account');
-        expect(data, {'scouterName': 'Al'});
+        expect(data, {
+          'scouterName': 'Al',
+          'otherNames': ['Ally'],
+        });
         expect(functions.options?.timeout, const Duration(minutes: 9));
       });
 

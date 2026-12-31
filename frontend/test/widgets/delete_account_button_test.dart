@@ -16,6 +16,7 @@ class _FakeAuth extends AuthNotifier {
 
   final String? teamId;
   String? nameAtDelete;
+  List<String>? otherNames;
   int calls = 0;
   Future<void> Function() answer = () async {};
 
@@ -29,8 +30,9 @@ class _FakeAuth extends AuthNotifier {
   );
 
   @override
-  Future<void> deleteAccount() async {
+  Future<void> deleteAccount({List<String> otherNames = const []}) async {
     calls++;
+    this.otherNames = otherNames;
     nameAtDelete = ref.read(settingsProvider)[PrefKeys.scouterName];
     await answer();
     state = const AuthState(status: AuthStatus.unauthenticated);
@@ -40,6 +42,7 @@ class _FakeAuth extends AuthNotifier {
 void main() {
   final button = find.byType(TextButton).first;
   final field = find.widgetWithText(TextField, 'type delete');
+  final others = find.widgetWithText(TextField, 'other names (optional)');
   final confirm = find.widgetWithText(FilledButton, 'delete forever');
   late _FakeAuth auth;
   late ProviderContainer container;
@@ -148,6 +151,47 @@ void main() {
       expect(auth.nameAtDelete, sent);
     });
   }
+
+  // A comma can be part of a name. "Smith, Dana" must not take off "Dana".
+  testWidgets('sends each line as another name', (tester) async {
+    await open(tester, name: 'Dana');
+    await openDialog(tester);
+    await tester.enterText(others, ' Dee \n\nSmith, Dana\n');
+    await tester.enterText(field, 'delete');
+    await tester.pump();
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(auth.otherNames, ['Dee', 'Smith, Dana']);
+    expect(auth.nameAtDelete, 'Dana');
+  });
+
+  testWidgets('the other names are optional', (tester) async {
+    await open(tester);
+    await confirmDelete(tester);
+    expect(auth.calls, 1);
+    expect(auth.otherNames, isEmpty);
+  });
+
+  // A phone keyboard would cover the names, and the person would miss them.
+  testWidgets('does not open the keyboard over the names', (tester) async {
+    await open(tester);
+    await openDialog(tester);
+    expect(tester.testTextInput.isVisible, isFalse);
+  });
+
+  testWidgets('keeps the other names after a failure', (tester) async {
+    await open(tester);
+    auth.answer = () async => throw const AuthException('Try again.');
+    await openDialog(tester);
+    await tester.enterText(others, 'Dee');
+    await tester.enterText(field, 'delete');
+    await tester.pump();
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    await confirmDelete(tester);
+    expect(auth.calls, 2);
+    expect(auth.otherNames, ['Dee']);
+  });
 
   testWidgets('a cancel of the name question changes nothing', (tester) async {
     await open(tester, name: 'Dana', teamId: null);

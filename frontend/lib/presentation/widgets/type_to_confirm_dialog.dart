@@ -9,12 +9,17 @@ class TypeToConfirmDialog extends StatefulWidget {
   final String word;
   final String fieldLabel;
 
+  /// A question above the word. The keyboard then stays closed at first, because
+  /// it would cover the question on a phone.
+  final Widget? question;
+
   const TypeToConfirmDialog({
     super.key,
     required this.title,
     required this.message,
     required this.word,
     required this.fieldLabel,
+    this.question,
   });
 
   @override
@@ -50,11 +55,15 @@ class _TypeToConfirmDialogState extends State<TypeToConfirmDialog> {
         children: [
           Text(widget.message),
           const SizedBox(height: AppTheme.spacingMd),
+          if (widget.question != null) ...[
+            widget.question!,
+            const SizedBox(height: AppTheme.spacingMd),
+          ],
           Text('Type ${widget.word} to confirm.'),
           const SizedBox(height: AppTheme.spacingSm),
           TextField(
             controller: _ctrl,
-            autofocus: true,
+            autofocus: widget.question == null,
             decoration: InputDecoration(labelText: widget.fieldLabel),
             onChanged: (_) => setState(() {}),
             onSubmitted: (_) {

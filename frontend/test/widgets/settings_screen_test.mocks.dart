@@ -258,9 +258,15 @@ class MockTeamRepository extends _i1.Mock implements _i3.TeamRepository {
           as _i4.Future<void>);
 
   @override
-  _i4.Future<void> deleteAccount({required String? scouterName}) =>
+  _i4.Future<void> deleteAccount({
+    required String? scouterName,
+    List<String>? otherNames = const [],
+  }) =>
       (super.noSuchMethod(
-            Invocation.method(#deleteAccount, [], {#scouterName: scouterName}),
+            Invocation.method(#deleteAccount, [], {
+              #scouterName: scouterName,
+              #otherNames: otherNames,
+            }),
             returnValue: _i4.Future<void>.value(),
             returnValueForMissingStub: _i4.Future<void>.value(),
           )
