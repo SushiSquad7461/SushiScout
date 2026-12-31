@@ -46,23 +46,28 @@ class _FakeResult<T> extends Fake implements HttpsCallableResult<T> {
 
 // ignore: subtype_of_sealed_class
 class _Teams extends Fake implements CollectionReference<Map<String, dynamic>> {
-  _Teams(this.real, this.unreadable);
+  _Teams(this.real, this.unreadable, this.code);
 
   final CollectionReference<Map<String, dynamic>> real;
   final Set<String> unreadable;
+  final String code;
 
   @override
   DocumentReference<Map<String, dynamic>> doc([String? path]) =>
-      unreadable.contains(path) ? _Unreadable() : real.doc(path);
+      unreadable.contains(path) ? _Unreadable(code) : real.doc(path);
 }
 
 // ignore: subtype_of_sealed_class
 class _Unreadable extends Fake
     implements DocumentReference<Map<String, dynamic>> {
+  _Unreadable(this.code);
+
+  final String code;
+
   @override
   Future<DocumentSnapshot<Map<String, dynamic>>> get([GetOptions? options]) =>
       Future.error(
-        FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'),
+        FirebaseException(plugin: 'cloud_firestore', code: code),
       );
 }
 
@@ -72,11 +77,12 @@ class _FakeFirestore extends FakeFirebaseFirestore {
 
   /// Ids of teams that a read cannot get.
   final unreadable = <String>{};
+  String readError = 'unavailable';
 
   @override
   CollectionReference<Map<String, dynamic>> collection(String path) =>
       path == 'teams' && unreadable.isNotEmpty
-      ? _Teams(super.collection(path), unreadable)
+      ? _Teams(super.collection(path), unreadable, readError)
       : super.collection(path);
 
   @override
@@ -519,6 +525,75 @@ void main() {
         repo.getUserTeams('alice'),
         throwsA(isA<FirebaseException>()),
       );
+    });
+
+    group('requireNoOwnedTeam', () {
+      Future<void> memberOf(List<String> teamIds) =>
+          firestore.doc('users/alice').set({
+            'teamMemberships': {for (final id in teamIds) id: 'admin'},
+          });
+
+      // The same rule and the same words as the server.
+      test('names the teams that the person owns', () async {
+        await firestore.doc('teams/teamA').set({
+          'name': '7461',
+          'createdBy': 'sam',
+          'ownerId': 'alice',
+        });
+        // A team from before the owner role.
+        await firestore.doc('teams/teamB').set({
+          'name': '254',
+          'createdBy': 'alice',
+        });
+        // Alice made it, and then gave it to Sam.
+        await firestore.doc('teams/teamC').set({
+          'name': '118',
+          'createdBy': 'alice',
+          'ownerId': 'sam',
+        });
+
+        await memberOf(['teamA', 'teamC']);
+        await expectLater(
+          repo.requireNoOwnedTeam('alice'),
+          throwsMessage(
+            'You own team 7461. Transfer or delete it first, then delete your '
+            'account.',
+          ),
+        );
+        await memberOf(['teamA', 'teamB', 'teamC']);
+        await expectLater(
+          repo.requireNoOwnedTeam('alice'),
+          throwsMessage(
+            'You own teams 254 and 7461. Transfer or delete them first, then '
+            'delete your account.',
+          ),
+        );
+        await memberOf(['teamC', 'gone']);
+        await repo.requireNoOwnedTeam('alice');
+      });
+
+      test('lets a person without a team or a profile go on', () async {
+        await repo.requireNoOwnedTeam('nobody');
+        await memberOf([]);
+        await repo.requireNoOwnedTeam('alice');
+      });
+
+      // The person was removed on another device. The server checks again.
+      test('skips a team that refuses the person', () async {
+        await memberOf(['teamA']);
+        firestore.unreadable.add('teamA');
+        firestore.readError = 'permission-denied';
+        await repo.requireNoOwnedTeam('alice');
+      });
+
+      test('stops if it cannot read a team', () async {
+        await memberOf(['teamA']);
+        firestore.unreadable.add('teamA');
+        await expectLater(
+          repo.requireNoOwnedTeam('alice'),
+          throwsA(isA<FirebaseException>()),
+        );
+      });
     });
 
     test('getTeamSettings reads the sheet of that team only', () async {

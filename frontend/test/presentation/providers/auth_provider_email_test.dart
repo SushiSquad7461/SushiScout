@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/core/auth/apple_sign_in_config.dart';
 import 'package:frontend/core/auth/auth_exceptions.dart';
 import 'package:frontend/core/auth/auth_service.dart';
 import 'package:frontend/core/auth/auth_state.dart';
@@ -50,6 +51,165 @@ void main() {
 
   AuthState state() => container.read(authProvider);
   AuthNotifier notifier() => container.read(authProvider.notifier);
+
+  group('signInWithApple', () {
+    void serviceAnswers(Future<void> Function() answer) =>
+        when(mockAuthService.signInWithApple()).thenAnswer((_) => answer());
+
+    test('a sign-in without an auth event opens the app', () async {
+      serviceAnswers(() async {});
+      when(
+        mockAuthRepository.getCurrentUserProfile(),
+      ).thenAnswer((_) async => null);
+      await notifier().signInWithApple();
+      expect(state().status, AuthStatus.needsTeamSelection);
+    });
+
+    // "loading" replaces the login screen, which has the cancel button.
+    test('keeps the login screen until there is an answer', () async {
+      final answer = Completer<void>();
+      serviceAnswers(() => answer.future);
+      final seen = <AuthStatus>[];
+      container.listen(authProvider, (_, next) => seen.add(next.status));
+      final done = notifier().signInWithApple();
+      await pumpEventQueue();
+      expect(state().status, AuthStatus.unauthenticated);
+      answer.completeError(const AppleSignInCancelled());
+      await done;
+      expect(seen, isNot(contains(AuthStatus.loading)));
+    });
+
+    test('a cancel shows no error, and removes an old one', () async {
+      serviceAnswers(() async => throw const AuthExceptionOtherSignIn());
+      await notifier().signInWithApple();
+      expect(state().errorMessage, contains('that you did before'));
+
+      serviceAnswers(() async => throw const AppleSignInCancelled());
+      await notifier().signInWithApple();
+      expect(state().status, AuthStatus.unauthenticated);
+      expect(state().errorMessage, isNull);
+    });
+
+    test('a failure does not close an app that is signed in', () async {
+      final users = StreamController<User?>();
+      addTearDown(users.close);
+      when(mockAuthRepository.authStateChanges).thenAnswer((_) => users.stream);
+      when(mockAuthRepository.currentUser).thenReturn(_User());
+      when(
+        mockAuthRepository.getCurrentUserProfile(),
+      ).thenAnswer((_) async => null);
+      for (final error in const [
+        AuthExceptionNetworkError(),
+        AppleSignInCancelled(),
+      ]) {
+        serviceAnswers(() async {
+          users.add(_User());
+          await pumpEventQueue();
+          throw error;
+        });
+        await notifier().signInWithApple();
+        expect(state().userId, 'alice');
+        expect(state().hasError, isFalse);
+      }
+    });
+
+    test('a cancel in the app reaches the service', () {
+      notifier().cancelAppleSignIn();
+      verify(mockAuthService.cancelAppleSignIn()).called(1);
+    });
+  });
+
+  // The web app starts again when the page comes back from Apple.
+  group('the answer of a redirect', () {
+    late StreamController<User?> users;
+
+    setUp(() {
+      users = StreamController<User?>();
+      addTearDown(users.close);
+      when(mockAuthRepository.authStateChanges).thenAnswer((_) => users.stream);
+      container = ProviderContainer(
+        overrides: [
+          appleFlowProvider.overrideWithValue(AppleFlow.redirect),
+          authServiceProvider.overrideWithValue(mockAuthService),
+          authRepositoryProvider.overrideWithValue(mockAuthRepository),
+        ],
+      );
+      addTearDown(container.dispose);
+    });
+
+    // The browser can send the two in either order.
+    for (final failsFirst in [true, false]) {
+      test('a refusal is on the login screen, first: $failsFirst', () async {
+        final answer = Completer<void>();
+        when(
+          mockAuthService.finishAppleRedirect(),
+        ).thenAnswer((_) => answer.future);
+        container.listen(authProvider, (_, _) {});
+        void fail() => answer.completeError(const AuthExceptionOtherSignIn());
+
+        if (failsFirst) fail();
+        await pumpEventQueue();
+        users.add(null);
+        await pumpEventQueue();
+        if (!failsFirst) fail();
+        await pumpEventQueue();
+        expect(state().status, AuthStatus.error);
+        expect(state().errorMessage, contains('that you did before'));
+
+        // A later sign-out does not show it again.
+        users.add(null);
+        await pumpEventQueue();
+        expect(state().status, AuthStatus.unauthenticated);
+      });
+    }
+
+    // The sign-in worked, and only the profile failed.
+    for (final failsFirst in [true, false]) {
+      test('an old failure stays away, first: $failsFirst', () async {
+        when(mockAuthRepository.currentUser).thenReturn(_User());
+        when(
+          mockAuthRepository.getCurrentUserProfile(),
+        ).thenAnswer((_) async => null);
+        final answer = Completer<void>();
+        when(
+          mockAuthService.finishAppleRedirect(),
+        ).thenAnswer((_) => answer.future);
+        container.listen(authProvider, (_, _) {});
+        void fail() => answer.completeError(const AuthExceptionNetworkError());
+
+        if (failsFirst) fail();
+        await pumpEventQueue();
+        users.add(_User());
+        await pumpEventQueue();
+        if (!failsFirst) fail();
+        await pumpEventQueue();
+        expect(state().status, AuthStatus.needsTeamSelection);
+
+        when(mockAuthRepository.currentUser).thenReturn(null);
+        users.add(null);
+        await pumpEventQueue();
+        expect(state().status, AuthStatus.unauthenticated);
+        expect(state().errorMessage, isNull);
+      });
+    }
+
+    test('a failure does not close an app that is signed in', () async {
+      when(mockAuthRepository.currentUser).thenReturn(_User());
+      when(
+        mockAuthRepository.getCurrentUserProfile(),
+      ).thenAnswer((_) async => null);
+      final answer = Completer<void>();
+      when(
+        mockAuthService.finishAppleRedirect(),
+      ).thenAnswer((_) => answer.future);
+      container.listen(authProvider, (_, _) {});
+      users.add(_User());
+      await pumpEventQueue();
+      answer.completeError(const AuthExceptionNetworkError());
+      await pumpEventQueue();
+      expect(state().status, AuthStatus.needsTeamSelection);
+    });
+  });
 
   group('signInWithEmailAndPassword', () {
     void serviceAnswers(Future<UserCredential> Function() answer) => when(

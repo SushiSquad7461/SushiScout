@@ -94,6 +94,15 @@ class MockTeamRepository extends _i1.Mock implements _i3.TeamRepository {
           as _i4.Future<void>);
 
   @override
+  _i4.Future<void> requireNoOwnedTeam(String? userId) =>
+      (super.noSuchMethod(
+            Invocation.method(#requireNoOwnedTeam, [userId]),
+            returnValue: _i4.Future<void>.value(),
+            returnValueForMissingStub: _i4.Future<void>.value(),
+          )
+          as _i4.Future<void>);
+
+  @override
   _i4.Future<void> leaveTeam({
     required String? teamId,
     required String? userId,

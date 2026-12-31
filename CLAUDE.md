@@ -134,6 +134,28 @@ these rules:
 
 - Firebase Auth grants access two ways: Google Sign-In (on mobile and
   web) and email/password (on desktop).
+- **Sign in with Apple is built, but its switch is off.** Nobody tested it with
+  Apple. To turn it on, follow `docs/OPERATIONS.md`. Keep these rules:
+  - `apple_sign_in_config.dart` holds the switch and the way for each platform. With
+    the switch off, no screen may show Apple.
+  - In the web app, use a redirect, not a pop-up. An installed web app on an iPhone
+    gets no answer from a pop-up. `withOwnAuthDomain` must stay, because a redirect
+    through another site loses the answer.
+  - On Windows, `signInWithProvider` does nothing. The app uses the browser and
+    `apple_sign_in_callback` instead. Give Firebase
+    `OAuthProvider('apple.com').credential`. The Windows plugin does not know the
+    credential of `AppleAuthProvider`.
+  - The iOS and macOS projects do not have the entitlement yet. With it, a signed
+    build needs a paid team. A macOS app outside the App Store cannot have it.
+  - Never link two accounts in the app because the email address is the same.
+    Firebase does this itself if both addresses are proven. If it refuses, show
+    `AuthExceptionOtherSignIn`, or `AuthExceptionUseApple` after a sign-in with Google.
+  - `revokeAppleAccess` runs before `delete_account`, because Firebase needs the
+    account for it. A failure must never stop a person from deleting the account.
+    `requireNoOwnedTeam` runs before it, because the server refuses an owner.
+  - Let no Apple error leave `_guardApple`. It can hold the token and the email
+    address.
+  - Do not change the title, the logo, or the colors of `AppleSignInButton`.
 - **The server, not the client, owns membership.** Firestore rules trust
   only the `{teams: {teamId: role}}` custom auth claim. Only the
   membership callables can mint this claim, and they do so through the
@@ -332,6 +354,11 @@ these rules:
   TBA/FTC API credentials for free. `eventKey` and `eventCode` also go
   through a regex check (`^[A-Za-z0-9]{1,32}$`), because both values
   become a URL path segment and a Firestore document id.
+- `apple_sign_in_callback` — the only HTTPS function that is not a callable. Apple
+  posts the answer of a sign-in on Windows to it, and it sends the browser to
+  `127.0.0.1` on the same computer. It has no `req.auth`, because nobody is signed in
+  yet. Do not let anything but the port come from the request, and keep the port range
+  and the check for Windows. Do not log or store the form. Keep the code 307: any other code puts the token in the browser history.
 - `set_team_sheet` — an admin-only callable. It validates write access
   to a team-supplied spreadsheet with a real write probe, not just a
   metadata read, then stores the sheet id as that team's
@@ -654,13 +681,13 @@ or fewer.
 ## Testing
 
 - Run `flutter test` from `frontend/` to run the full Dart suite
-  (currently 980 tests). The repository tests use `fake_cloud_firestore`.
+  (currently 1091 tests). The repository tests use `fake_cloud_firestore`.
 - `flutter test` skips `test/core/web_error_text_web_test.dart`, because it
   needs a browser. CI runs it. To run it yourself, use this command from
   `frontend/`: `dart run test:test -p chrome
   test/core/web_error_text_web_test.dart`.
 - Run `./venv/bin/python -m pytest tests/` from `functions/` to run the
-  Python suite (currently 388 tests). Thirty-five of these tests need the
+  Python suite (currently 399 tests). Thirty-five of these tests need the
   Firestore emulator, and pytest skips them without it. They make calls
   overlap, which the in-memory fakes cannot do. CI runs them in the
   `firestore-rules-test` job. After you change a membership callable or the
@@ -670,7 +697,7 @@ or fewer.
   tests/test_sheet_lease_emulator.py"`.
 - The Firestore emulator needs JDK 21 or later. If it does not start, check
   `java -version` and set `JAVA_HOME`.
-- The Firestore rules have an automated isolation suite (118 tests). Run
+- The Firestore rules have an automated isolation suite (119 tests). Run
   it with `firebase emulators:exec --only firestore "cd
   test/firestore-rules && ./node_modules/.bin/jest --runInBand"`, from
   the repo root. Do not run `npm test` inside `emulators:exec` — that

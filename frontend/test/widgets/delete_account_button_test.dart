@@ -17,6 +17,8 @@ class _FakeAuth extends AuthNotifier {
   final String? teamId;
   String? nameAtDelete;
   int calls = 0;
+  bool appleFails = false;
+  bool? keptAppleAccess;
   Future<void> Function() answer = () async {};
 
   @override
@@ -29,8 +31,10 @@ class _FakeAuth extends AuthNotifier {
   );
 
   @override
-  Future<void> deleteAccount() async {
+  Future<void> deleteAccount({bool keepAppleAccess = false}) async {
     calls++;
+    keptAppleAccess = keepAppleAccess;
+    if (appleFails && !keepAppleAccess) throw const AppleRevokeFailed();
     nameAtDelete = ref.read(settingsProvider)[PrefKeys.scouterName];
     await answer();
     state = const AuthState(status: AuthStatus.unauthenticated);
@@ -226,5 +230,45 @@ void main() {
     await tester.pumpAndSettle();
     expect(auth.calls, 2);
     expect(find.text('home'), findsOneWidget);
+  });
+
+  // Apple can be unreachable, and a person can lose their Apple account.
+  group('if the access to Apple stays', () {
+    Future<void> failWithApple(WidgetTester tester) async {
+      await open(tester);
+      auth.appleFails = true;
+      await confirmDelete(tester);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('account.apple.com'), findsOneWidget);
+      expect(find.textContaining('take a moment'), findsNothing);
+    }
+
+    testWidgets('the person can delete the account anyway', (tester) async {
+      await failWithApple(tester);
+      expect(auth.keptAppleAccess, isFalse);
+      await tester.tap(find.widgetWithText(TextButton, 'delete anyway'));
+      await tester.pumpAndSettle();
+      expect(auth.calls, 2);
+      expect(auth.keptAppleAccess, isTrue);
+      expect(find.text('home'), findsOneWidget);
+    });
+
+    testWidgets('a cancel keeps the account', (tester) async {
+      await failWithApple(tester);
+      await tester.tap(find.widgetWithText(TextButton, 'cancel'));
+      await tester.pumpAndSettle();
+      expect(auth.calls, 1);
+      expect(find.byType(DeleteAccountButton), findsOneWidget);
+      expect(find.textContaining('Apple'), findsNothing);
+      expect(tester.widget<TextButton>(button).onPressed, isNotNull);
+    });
+
+    testWidgets('a refusal after that shows why', (tester) async {
+      await failWithApple(tester);
+      auth.answer = () async => throw const AuthException('You own team 254.');
+      await tester.tap(find.widgetWithText(TextButton, 'delete anyway'));
+      await tester.pumpAndSettle();
+      expect(find.text('You own team 254.'), findsOneWidget);
+    });
   });
 }

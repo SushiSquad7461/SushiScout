@@ -1127,6 +1127,70 @@ void main() {
       expect(state().currentTeamId, 'teamA');
     });
 
+    // Firebase needs the account to take back the access to Apple.
+    test('takes back the access to Apple before the account goes', () async {
+      await openWith({'teamA': 'member'});
+      when(authService.hasAppleAccess()).thenAnswer((_) async => true);
+      await notifier().deleteAccount();
+      verifyInOrder([
+        teamRepository.waitForUploads(then: 'delete your account'),
+        teamRepository.requireNoOwnedTeam('alice'),
+        authService.revokeAppleAccess(),
+        teamRepository.deleteAccount(scouterName: 'Alice'),
+      ]);
+    });
+
+    // Without this, an owner loses the access and keeps the account.
+    test('an owner keeps the access to Apple', () async {
+      await openWith({'teamA': 'admin'});
+      when(authService.hasAppleAccess()).thenAnswer((_) async => true);
+      when(teamRepository.requireNoOwnedTeam(any)).thenAnswer(
+        (_) async => throw const AuthException('You own team 254.'),
+      );
+      await expectLater(
+        notifier().deleteAccount(),
+        throwsA(
+          isA<AuthException>().having((e) => e.message, 'message', 'You own team 254.'),
+        ),
+      );
+      verifyNever(authService.revokeAppleAccess());
+      verifyNever(
+        teamRepository.deleteAccount(scouterName: anyNamed('scouterName')),
+      );
+      expect(state().currentTeamId, 'teamA');
+    });
+
+    test('without Apple, only the server checks the teams', () async {
+      await openWith({'teamA': 'member'});
+      await notifier().deleteAccount();
+      verifyNever(teamRepository.requireNoOwnedTeam(any));
+      verifyNever(authService.revokeAppleAccess());
+      verify(teamRepository.deleteAccount(scouterName: 'Alice')).called(1);
+    });
+
+    test('a failure with Apple stops it, unless the person goes on', () async {
+      await openWith({'teamA': 'member'});
+      when(authService.hasAppleAccess()).thenAnswer((_) async => true);
+      when(
+        authService.revokeAppleAccess(),
+      ).thenAnswer((_) async => throw const AppleRevokeFailed());
+      await expectLater(
+        notifier().deleteAccount(),
+        throwsA(isA<AppleRevokeFailed>()),
+      );
+      verifyNever(
+        teamRepository.deleteAccount(scouterName: anyNamed('scouterName')),
+      );
+      expect(state().currentTeamId, 'teamA');
+
+      clearInteractions(authService);
+      await notifier().deleteAccount(keepAppleAccess: true);
+      verifyNever(authService.hasAppleAccess());
+      verifyNever(authService.revokeAppleAccess());
+      verify(teamRepository.deleteAccount(scouterName: 'Alice')).called(1);
+      expect(state().status, AuthStatus.unauthenticated);
+    });
+
     test('an owner stays signed in', () async {
       await openWith({'teamA': 'admin'});
       when(

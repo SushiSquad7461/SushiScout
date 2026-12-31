@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
+import 'core/auth/apple_sign_in_config.dart';
 import 'core/auth/windows_token.dart';
 import 'core/functions/http_firebase_functions.dart';
 import 'core/sentry_config.dart';
@@ -33,7 +34,11 @@ const _sentryDsn = String.fromEnvironment('SENTRY_DSN');
 /// Also gives the connection to Firestore, if the app must open before it.
 Future<(SharedPreferences, Future<void>?)> _initServices() async {
   Future<void>? lateConnection;
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  var options = DefaultFirebaseOptions.currentPlatform;
+  if (appleFlow == AppleFlow.redirect) {
+    options = withOwnAuthDomain(options, Uri.base.host);
+  }
+  await Firebase.initializeApp(options: options);
   HttpFirebaseFunctions.registerOnWindows();
 
   FirebaseFirestore.instance.settings = const Settings(

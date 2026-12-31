@@ -6,7 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../logger.dart';
 
 /// The server refuses this session for good, for example after a password reset.
-const _refusedSession = {
+const refusedSession = {
   'invalid-user-token',
   'user-disabled',
   'user-not-found',
@@ -48,7 +48,7 @@ Future<void> connectWithNewToken(
       ]);
       break;
     } catch (e) {
-      if (e is FirebaseAuthException && _refusedSession.contains(e.code)) {
+      if (e is FirebaseAuthException && refusedSession.contains(e.code)) {
         await auth.signOut();
         break;
       }

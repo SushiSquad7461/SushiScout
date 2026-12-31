@@ -78,6 +78,58 @@ class TeamRepository {
     }
   }
 
+  /// Throws if this person owns a team, with the words of `delete_account`.
+  ///
+  /// The server checks this too, and it decides. Call this before a step that
+  /// comes before [deleteAccount] and that the person cannot undo. It does not
+  /// use the cache, because somebody can transfer a team on another device.
+  Future<void> requireNoOwnedTeam(String userId) async {
+    final owned = await _ownedTeams(userId).timeout(
+      const Duration(seconds: 10),
+      onTimeout: () => throw const AuthExceptionNetworkError(),
+    );
+    if (owned.isEmpty) return;
+    final (teams, them) = owned.length == 1
+        ? ('team ${owned.single}', 'it')
+        : (
+            'teams ${owned.take(owned.length - 1).join(', ')} and ${owned.last}',
+            'them',
+          );
+    throw AuthException(
+      'You own $teams. Transfer or delete $them first, then delete your '
+      'account.',
+    );
+  }
+
+  Future<List<String>> _ownedTeams(String userId) async {
+    const fromServer = GetOptions(source: Source.server);
+    final user = await _firestore
+        .collection('users')
+        .doc(userId)
+        .get(fromServer);
+    final teamIds = (user.data()?['teamMemberships'] as Map?)?.keys ?? const [];
+    final names = <String>[];
+    for (final teamId in teamIds) {
+      try {
+        final doc = await _firestore
+            .collection('teams')
+            .doc(teamId as String)
+            .get(fromServer);
+        if (!doc.exists) continue;
+        final team = Team.fromFirestore(doc);
+        if (team.ownerId == userId) names.add(team.name);
+      } on FirebaseException catch (e) {
+        // Somebody removed this person, so they do not own the team.
+        if (e.code != 'permission-denied') rethrow;
+      }
+    }
+    // As on the server: team numbers in their order.
+    return names..sort((a, b) {
+      final byLength = a.length.compareTo(b.length);
+      return byLength != 0 ? byLength : a.compareTo(b);
+    });
+  }
+
   /// Leaves a team via the server-side `leave_team` callable.
   Future<void> leaveTeam({
     required String teamId,

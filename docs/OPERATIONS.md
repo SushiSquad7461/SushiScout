@@ -127,6 +127,130 @@ the whole deploy.
 Deploy the functions and the rules before you release an app that needs them. For
 example, "delete account" in the app needs the function `delete_account`.
 
+## Turn on Sign in with Apple
+
+The code is in the app, but the switch is off, and nobody tested it with Apple. Do
+these steps in this order. An Apple Developer account is necessary.
+
+Turn on the switch before the first release in the Mac App Store. Without it, the Mac
+app has only an email address and a password. A new person must then first sign in with
+Google on a phone or the web. With it, they can make an account on the Mac.
+
+Two things need a decision before you start. Read "Two sign-ins with one email
+address" and "The risk on Windows" below.
+
+1. In the Apple Developer account, open **Identifiers**. Register the App ID
+   `com.sushiscout.frontend`. Turn on **Sign in with Apple** as a primary App ID.
+2. Register the Services ID `com.sushiscout.frontend.signin`. Use the description
+   `SushiScout`, because people see it. If you must use a different identifier,
+   change `appleServicesId` in `frontend/lib/core/auth/apple_sign_in_config.dart`.
+3. Turn on **Sign in with Apple** for the Services ID, and select **Configure**.
+   Select the App ID from step 1. Enter these values:
+
+   | Domains | Return URLs |
+   | --- | --- |
+   | `sushiscout26-a8f5d.firebaseapp.com` | `https://sushiscout26-a8f5d.firebaseapp.com/__/auth/handler` |
+   | `sushiscout26-a8f5d.web.app` | `https://sushiscout26-a8f5d.web.app/__/auth/handler` |
+   | `us-central1-sushiscout26-a8f5d.cloudfunctions.net` | `https://us-central1-sushiscout26-a8f5d.cloudfunctions.net/apple_sign_in_callback` |
+
+4. Open **Keys**. Make a key with **Sign in with Apple** for the App ID. Download
+   the `.p8` file. Apple lets you download it only one time. Keep it in a password
+   manager, and never commit it.
+5. In the Firebase console, open **Authentication** and **Sign-in method**. Turn on
+   **Apple**. Enter the Services ID, the Apple Team ID, the Key ID, and the private
+   key. Firebase needs the key to remove the access of a deleted account.
+6. In **Settings** of **Authentication**, make sure of two things:
+   - **Link accounts that use the same email** is selected.
+   - **Authorized domains** has the `firebaseapp.com` and the `web.app` domain.
+7. In the project settings, make sure that the Android app has the SHA-1 and SHA-256
+   fingerprints of the release key. If you use Google Play, add the ones of the Play
+   signing key.
+8. In the Apple Developer account, open **Services**, and configure **Sign in with
+   Apple for Email Communication**. Register the sender
+   `noreply@sushiscout26-a8f5d.firebaseapp.com`. Without it, Apple does not send a
+   password reset to a hidden email address.
+9. Deploy the function for Windows. Do not deploy it before this step, because
+   nothing else uses it. Note that `firebase deploy --only functions` also deploys
+   it.
+
+   ```bash
+   firebase deploy --only functions:apple_sign_in_callback
+   curl -i -X POST -A 'Mozilla/5.0 (Windows NT 10.0)' \
+     https://us-central1-sushiscout26-a8f5d.cloudfunctions.net/apple_sign_in_callback
+   ```
+
+   The answer must be `400`. A `403` means that the function is not public.
+10. In Xcode, open the iOS project and the macOS project. Do these steps in both:
+    1. Under **Signing & Capabilities**, select your team.
+    2. Add the capability **Sign in with Apple**, for all configurations.
+    3. Make sure that Xcode put `com.apple.developer.applesignin` in the entitlements
+       files, and commit them. From then on, a signed build needs the team.
+
+    The capability works for the macOS app in the Mac App Store. A macOS app outside
+    the App Store (Developer ID) cannot use it. Such an app would need the browser
+    flow of Windows, `AppleFlow.browser`.
+11. Add Apple to the privacy policy as a way to sign in.
+12. Build each app with `--dart-define=APPLE_SIGN_IN=true`, and do the checks below.
+13. Change `defaultValue` of `appleSignInEnabled` to `true`, in
+    `apple_sign_in_config.dart`. Change the test that expects `false`. Release all
+    apps.
+
+Do these two checks first. They can change the design:
+
+- **The return to the app on Windows.** Apple's page can have a `form-action` policy
+  that stops the redirect to `127.0.0.1`. The browser then stays on Apple's page, and
+  its console shows the policy. To correct this, let the function answer with a small
+  page on our own address that sends the form to the port.
+- **Old sessions.** Make an account with an email address and a password. Sign in on
+  one device. On another device, sign in with Apple and the same address. Find out if
+  the first device stays signed in, and if its reports still upload.
+
+Then do these checks on Android, iOS, macOS, Windows, the web app in Safari and Chrome,
+and the web app on the home screen of an iPhone:
+
+- Sign in with a new Apple account. Make sure that the name is in the member list.
+- Sign in again after a sign-out.
+- Cancel the sign-in. The app must show no error.
+- Hide the email address, and sign in.
+- Use an Apple account with the email address of a Google account in the app, one time
+  with a Gmail address and one time with a school address. See "Two sign-ins with one
+  email address" below.
+- Delete the account. On Android, iOS, and macOS, SushiScout must go away from
+  **Sign in with Apple** at `account.apple.com`.
+
+Limits:
+
+- Windows and the web app cannot remove the access to the Apple account. The person
+  can delete the account anyway, and the app tells them how to remove the access.
+- The web app must run on one of the two project domains. On `localhost` and on a
+  preview channel, the sign-in does not work.
+
+**Two sign-ins with one email address.** Firebase decides, and the app joins nothing.
+Apple checks each address, so Firebase trusts it.
+
+| The account in the app | The person signs in with Apple |
+| --- | --- |
+| Google, with a `@gmail.com` address | The person gets the same account. Both ways work. |
+| Google, with another address, or a password that Firebase did not check by email | The person gets the same account. Apple takes the place of the old way, and the old way stops. |
+| Any, but the person hides the email address | The person gets a new account with no team. They can sign out, and sign in as before. |
+
+**Decide if the second case is acceptable before you turn on the switch.** Many
+scouts have a school address. After one sign-in with Apple, this occurs:
+
+- Google sends the code `account-exists-with-different-credential`.
+- A new app then says "Sign in with Apple".
+- The apps 1.0.0 to 1.2.0 say only "Authentication failed". They have no Apple button,
+  so the person cannot sign in on that device before an update.
+- With a password, the app says that the email or the password is wrong.
+
+**The risk on Windows.** The app gets the answer of Apple through a port of the
+computer. An answer to a sign-in that SushiScout started is of no use to another
+program. But a program on the same computer can start its own sign-in with the name of
+SushiScout. If the person then agrees on Apple's page, that program gets into their
+SushiScout account. Each sign-in through a port has this risk, and the code cannot
+remove it. The function accepts only a browser on Windows, but a program can pretend to
+be one. A program that already runs on the computer can often do worse.
+
 ## Delete an account
 
 A person deletes their own account in the app, with **delete account** in the

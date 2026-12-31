@@ -62,7 +62,19 @@ class _DeleteAccountButtonState extends ConsumerState<DeleteAccountButton> {
       ),
     );
     if (confirmed != true || !mounted) return;
+    // The server takes the stored name off the reports, so clear the name of
+    // another scout first.
+    if (await _run(clearName: !isMine) || !mounted) return;
+    if (await _askWithoutApple() != true || !mounted) return;
+    await _run(clearName: !isMine, keepAppleAccess: true);
+  }
 
+  /// False if the account is still there because of Apple. Shows each other
+  /// failure itself.
+  Future<bool> _run({
+    required bool clearName,
+    bool keepAppleAccess = false,
+  }) async {
     setState(() {
       _deleting = true;
       _error = null;
@@ -77,19 +89,50 @@ class _DeleteAccountButtonState extends ConsumerState<DeleteAccountButton> {
     );
     unawaited(navigator.push(progress));
     try {
-      // The server takes the stored name off the reports, so clear the name of
-      // another scout first.
-      if (!isMine) await ref.read(settingsProvider.notifier).setScouterName('');
-      await ref.read(authProvider.notifier).deleteAccount();
+      if (clearName) {
+        await ref.read(settingsProvider.notifier).setScouterName('');
+      }
+      await ref
+          .read(authProvider.notifier)
+          .deleteAccount(keepAppleAccess: keepAppleAccess);
       // The sign-in screen is now below. This widget can be gone already.
       if (navigator.mounted) navigator.popUntil((route) => route.isFirst);
+    } on AppleRevokeFailed {
+      return false;
     } catch (e) {
       if (mounted) setState(() => _error = userMessageFor(e));
     } finally {
       if (progress.isActive) navigator.removeRoute(progress);
       if (mounted) setState(() => _deleting = false);
     }
+    return true;
   }
+
+  /// A person can lose their Apple account, and Windows and the web app cannot
+  /// remove the access. That must not keep their account here.
+  Future<bool?> _askWithoutApple() => showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('delete without Apple?'),
+      scrollable: true,
+      content: const Text(
+        'SushiScout could not remove its access to your Apple account. You can '
+        'delete your SushiScout account anyway.\n\n'
+        'To remove the access yourself, go to account.apple.com, open "Sign in '
+        'with Apple", and remove SushiScout.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('cancel'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('delete anyway'),
+        ),
+      ],
+    ),
+  );
 
   /// Null if the person cancels.
   Future<bool?> _askIfMine(String name) => showDialog<bool>(

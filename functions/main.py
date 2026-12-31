@@ -1831,3 +1831,65 @@ def backfill_event_to_sheets(req: https_fn.CallableRequest) -> dict:
             code=https_fn.FunctionsErrorCode.INTERNAL,
             message=f"Backfill failed: {str(e)}"
         )
+
+
+# The state that the Windows app sends to Apple: its port, and 32 random bytes in
+# base64url. frontend/lib/core/auth/apple_browser_sign_in.dart makes it.
+_APPLE_STATE = re.compile(r'([0-9]{5})\.[A-Za-z0-9_-]{43}')
+_APPLE_ORIGIN = re.compile(r'https://([a-z0-9-]+\.)*apple\.com')
+# "Windows Phone" does not match.
+_WINDOWS_BROWSER = re.compile(r'Mozilla/5\.0 \(Windows NT ')
+
+
+@https_fn.on_request()
+@monitoring.monitored
+def apple_sign_in_callback(req: https_fn.Request) -> https_fn.Response:
+    """Send the answer of Sign in with Apple on to the app on the same computer.
+
+    The Windows app opens Apple's page in the browser, and waits on a port of
+    127.0.0.1. Apple refuses such an address as the return address, so its page
+    posts the answer here.
+
+    This is not a callable, and nobody is signed in yet, so it has no `req.auth`.
+    Anyone can call it. It only tells the caller's own browser to send the same
+    form to its own computer. Keep these rules:
+
+    - The host is fixed. Only the port comes from the request, and only one from
+      the range that no fixed program uses.
+    - Only a browser on Windows gets an answer. The other platforms do not use
+      this, and on a phone another app could wait on the port.
+    - It stores nothing and logs nothing. The form holds a token, a name, and an
+      email address.
+    - The code is 307. The browser then posts the form again. Any other code
+      needs the token in the address, which the browser history keeps.
+
+    The app compares the whole state, and Firebase compares the token with a
+    secret that never leaves the app. So no other program can use the answer to a
+    sign-in that SushiScout started.
+
+    One risk stays. A program on the same computer can start its own sign-in
+    through this address, with its own secret and port. If the person then agrees
+    on Apple's page, which names SushiScout, that program gets into the account.
+    No sign-in through 127.0.0.1 can tell two programs of one computer apart. And
+    a program that shows Apple's page in its own window can say that it is a
+    browser on Windows."""
+    def refuse(status: int) -> https_fn.Response:
+        return https_fn.Response('Sign-in failed. Go back to SushiScout and try again.',
+                                 status=status, content_type='text/plain; charset=utf-8')
+
+    if req.method != 'POST':
+        return refuse(405)
+    if not _WINDOWS_BROWSER.match(req.headers.get('User-Agent', '')):
+        return refuse(403)
+    # The browser sends this for each form of another site. "null" is a page that
+    # hides its address.
+    origin = req.headers.get('Origin', 'null')
+    if origin != 'null' and not _APPLE_ORIGIN.fullmatch(origin):
+        return refuse(403)
+    states = req.form.getlist('state')
+    match = _APPLE_STATE.fullmatch(states[0]) if len(states) == 1 else None
+    port = int(match[1]) if match else 0
+    if not 49152 <= port <= 65535:
+        return refuse(400)
+    return https_fn.Response(status=307, headers={
+        'Location': f'http://127.0.0.1:{port}/', 'Cache-Control': 'no-store'})
