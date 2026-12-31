@@ -144,7 +144,7 @@ The app cannot find these names. If the person asks, change `scouterName` or
 name of a stored report.
 
 - A name with a different spelling, if it is not the name in the settings of the
-  device.
+  device and the person did not type it in the dialog.
 - A name in the comments of a report.
 - A name on a report that a teammate edited with version 1.2.0 or older, at the time
   of the delete or without a network before it. The edit writes the old name again

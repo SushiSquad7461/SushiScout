@@ -301,8 +301,9 @@ these rules:
   If a step fails and the account still exists, the call takes the mark back, and
   the person can try again or keep the account. The reports stay with the team, and "Deleted scout" replaces the
   name. A report holds no uid, only the name that the scout typed. So the function
-  looks for the name and the email address of the account, and for the scouter
-  name that the app has stored. Capital letters and spaces do not matter. Two
+  looks for the name and the email address of the account, for the scouter
+  name that the app has stored, and for the other names that the person types in the
+  dialog (`otherNames`). Capital letters and spaces do not matter. Two
   scouts with the same name in one team both lose it. It includes the teams that
   the person left before, and the teams that removed the person. In those teams, it
   changes only the reports from before the leave or the removal. The person picks
@@ -654,13 +655,13 @@ or fewer.
 ## Testing
 
 - Run `flutter test` from `frontend/` to run the full Dart suite
-  (currently 980 tests). The repository tests use `fake_cloud_firestore`.
+  (currently 984 tests). The repository tests use `fake_cloud_firestore`.
 - `flutter test` skips `test/core/web_error_text_web_test.dart`, because it
   needs a browser. CI runs it. To run it yourself, use this command from
   `frontend/`: `dart run test:test -p chrome
   test/core/web_error_text_web_test.dart`.
 - Run `./venv/bin/python -m pytest tests/` from `functions/` to run the
-  Python suite (currently 388 tests). Thirty-five of these tests need the
+  Python suite (currently 391 tests). Thirty-five of these tests need the
   Firestore emulator, and pytest skips them without it. They make calls
   overlap, which the in-memory fakes cannot do. CI runs them in the
   `firestore-rules-test` job. After you change a membership callable or the
