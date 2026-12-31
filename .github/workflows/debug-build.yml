@@ -105,6 +105,9 @@ jobs:
   # so an iPhone cannot install them. App Store uploads need Xcode 26 or later,
   # and the macos-26 images have it. In December 2026, GitHub had too few arm64
   # runners, and canceled jobs that waited for 15 minutes. So these jobs use Intel.
+  #
+  # No cache here. A cache of the Swift packages did not make the jobs faster, and
+  # it uses space that the Android cache needs.
   ios:
     runs-on: macos-26-intel
     defaults:
@@ -118,13 +121,6 @@ jobs:
         with:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
-      # Only the Swift packages have a cache. Flutter for macOS uses 2 GB, and the
-      # caches of one repository share a limited space.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/Library/Caches/org.swift.swiftpm
-          key: swiftpm-${{ hashFiles('frontend/ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'frontend/macos/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-          restore-keys: swiftpm-
       - run: xcodebuild -version
       - run: flutter pub get
       - run: flutter build ios --debug --no-codesign
@@ -155,11 +151,6 @@ jobs:
         with:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/Library/Caches/org.swift.swiftpm
-          key: swiftpm-${{ hashFiles('frontend/ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'frontend/macos/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-          restore-keys: swiftpm-
       - run: xcodebuild -version
       - run: flutter pub get
       - run: flutter build macos --debug
