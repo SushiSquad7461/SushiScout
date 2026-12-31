@@ -83,6 +83,11 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  # Firebase 13 and later do not support CocoaPods. This Flutter version still
+  # uses CocoaPods by default.
+  config:
+    enable-swift-package-manager: true
+
   # To add assets to your application, add an assets section, like this:
   assets:
     - assets/fonts/

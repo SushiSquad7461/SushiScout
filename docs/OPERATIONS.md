@@ -36,7 +36,8 @@ Without `SENTRY_DSN`, the app sends no crash reports.
 
 The `debug-build` workflow makes test builds, and GitHub deletes them after
 7 days. They use the live Firebase project, so use a test team. Do not give them
-to scouts.
+to scouts. The iOS and macOS builds have no signature. An iPhone cannot install
+the iOS build.
 
 ### Google Play
 

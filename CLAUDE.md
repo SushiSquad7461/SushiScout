@@ -753,8 +753,19 @@ all three run on the matching file edit. Editing a generated
 **CI**: `.github/workflows/test.yml` runs the Flutter tests, the pytest
 suite, and the Firestore rules suite on every push and pull request to
 `master`. `.github/workflows/debug-build.yml` builds debug apps for Android,
-Windows, and the web when `frontend/` changes. It needs no approval. Do not
-give it a secret, because pull requests run it.
+Windows, iOS, macOS, and the web when `frontend/` changes. It needs no approval.
+Do not give it a secret, because pull requests run it.
+
+Keep these rules for the Apple builds:
+
+- The `ios` and `macos` jobs prove only that the apps compile. They do not sign
+  the apps, and they do not start them.
+- The iOS and macOS apps get their native libraries from Swift Package Manager.
+  Do not add a Podfile. Firebase 13 and later do not support CocoaPods.
+- After an update of a Firebase, Google Sign-In, or Sentry plugin, open the log of
+  both jobs. The step "Show the changes to the project" shows the new
+  `Package.resolved`. Commit that change, or the next build can use other versions.
+- Keep the iOS deployment target at 15.0 or higher. Firebase needs it.
 
 Keep these rules for the build time:
 
@@ -762,6 +773,12 @@ Keep these rules for the build time:
   each build extracts the whole Firebase C++ SDK (7 GB). If a new Firebase
   plugin fails to link on Windows, add its library to that script.
 - The Windows jobs do not cache Flutter. The restore is slower than a clone.
+- The `ios` and `macos` jobs use no cache. A cache of the Swift packages (1.1 GB) did
+  not make them faster. All caches share a limited space, and the Android build
+  needs it.
+- The `ios` and `macos` jobs use Intel runners. In December 2026, GitHub had too few
+  arm64 runners, and canceled jobs that waited for 15 minutes. The jobs took between
+  13 and 40 minutes, because the speed of the Intel runners varies.
 - Do not add a cache to `release.yml`. A changed cache
   could then change an app that people install.
 - In `release.yml`, the tests run in a separate `test` job.
