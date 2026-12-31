@@ -73,6 +73,10 @@ service cloud.firestore {
       return request.resource.data.get(field, null) == resource.data.get(field, null);
     }
 
+    // The results of a video tracker (scripts/parallax.py), by event key. They are
+    // public data, so they belong to no team. A scout report never holds them.
+    match /vision_results/{doc} { allow read: if isSignedIn(); allow write: if false; }
+
     match /config/{doc} { allow read: if isSignedIn(); allow write: if false; }
 
     match /events/{eventId} {

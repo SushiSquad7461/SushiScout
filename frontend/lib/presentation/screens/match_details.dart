@@ -9,6 +9,7 @@ import '../theme/team_brand.dart';
 import '../widgets/color_bar.dart';
 import '../widgets/brand_mascot.dart';
 import '../widgets/scouting_form_widget.dart' show RobotDiedTimeAndReason;
+import '../widgets/vision_comparison.dart';
 import 'game_form.dart';
 
 /// Material 3 styled match details screen with comprehensive data display.
@@ -293,6 +294,7 @@ class _MatchDetailsScreenState extends ConsumerState<MatchDetailsScreen> {
             sliver: SliverList(
               delegate: SliverChildListDelegate([
                 ..._buildSections(game, allianceColor),
+                ?_buildVisionSection(game, allianceColor),
 
                 // Comments section
                 if (match.comments.isNotEmpty) ...[
@@ -358,6 +360,31 @@ class _MatchDetailsScreenState extends ConsumerState<MatchDetailsScreen> {
               ]),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  /// The results of the video tracker next to this report. Null if the event has
+  /// none.
+  Widget? _buildVisionSection(GameDefinition game, Color allianceColor) {
+    final eventKey = Event.rawCodeFromComposite(
+      match.eventId,
+      match.teamId,
+    ).toLowerCase();
+    // An old report can have an event code that is no document id.
+    if (game.program != 'FRC' || !RegExp(r'^[a-z0-9]+$').hasMatch(eventKey)) {
+      return null;
+    }
+    final results = ref.watch(visionResultsProvider(eventKey)).value;
+    if (results == null) return null;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppTheme.spacingMd),
+      child: _SectionCard(
+        title: "video tracking",
+        accentColor: allianceColor,
+        children: [
+          VisionComparison(results: results, report: match, game: game),
         ],
       ),
     );

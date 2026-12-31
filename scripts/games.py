@@ -177,13 +177,13 @@ def token() -> str:
     return done.stdout.strip()
 
 
-def request(method: str, query: str = '', body=None):
-    """Call the Firestore API for config/games. None if it does not exist."""
+def request(method: str, query: str = '', body=None, path: str = 'config/games'):
+    """Call the Firestore API for the document at [path]. None if it does not exist."""
     emulator = os.environ.get('FIRESTORE_EMULATOR_HOST')
     host, bearer = (f'http://{emulator}', 'owner') if emulator else (
         'https://firestore.googleapis.com', token())
     call = urllib.request.Request(
-        f'{host}/v1/projects/{project()}/databases/(default)/documents/config/games{query}',
+        f'{host}/v1/projects/{project()}/databases/(default)/documents/{path}{query}',
         method=method, data=json.dumps(body).encode() if body else None,
         headers={'Authorization': f'Bearer {bearer}', 'Content-Type': 'application/json'})
     try:

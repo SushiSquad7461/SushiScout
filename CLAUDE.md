@@ -100,6 +100,9 @@ match list and the connection-status widgets share this subscription.
 - `config/games` — the published games, as one JSON string (see "Games").
 - `config/app` — one document. `minSyncVersion` is the oldest sync version
   that can write. If the document does not exist, the minimum is 1.
+- `vision_results` — a trial. Imported results of the Parallax video tracker, one
+  document for each event key. Only `scripts/parallax.py` writes it. Never put
+  these values into `matches`. See [`docs/PARALLAX.md`](docs/PARALLAX.md).
 - `sheet_leases` — server-only locks for the Sheets export. No rule names
   this collection, so clients cannot read it or write it.
 - `deletedAccounts/{uid}` — server-only marks of `delete_account`. Each one holds
@@ -646,13 +649,13 @@ or fewer.
 ## Testing
 
 - Run `flutter test` from `frontend/` to run the full Dart suite
-  (currently 977 tests). The repository tests use `fake_cloud_firestore`.
+  (currently 987 tests). The repository tests use `fake_cloud_firestore`.
 - `flutter test` skips `test/core/web_error_text_web_test.dart`, because it
   needs a browser. CI runs it. To run it yourself, use this command from
   `frontend/`: `dart run test:test -p chrome
   test/core/web_error_text_web_test.dart`.
 - Run `./venv/bin/python -m pytest tests/` from `functions/` to run the
-  Python suite (currently 381 tests). Thirty-four of these tests need the
+  Python suite (currently 393 tests). Thirty-four of these tests need the
   Firestore emulator, and pytest skips them without it. They make calls
   overlap, which the in-memory fakes cannot do. CI runs them in the
   `firestore-rules-test` job. After you change a membership callable or the
@@ -662,7 +665,7 @@ or fewer.
   tests/test_sheet_lease_emulator.py"`.
 - The Firestore emulator needs JDK 21 or later. If it does not start, check
   `java -version` and set `JAVA_HOME`.
-- The Firestore rules have an automated isolation suite (118 tests). Run
+- The Firestore rules have an automated isolation suite (121 tests). Run
   it with `firebase emulators:exec --only firestore "cd
   test/firestore-rules && ./node_modules/.bin/jest --runInBand"`, from
   the repo root. Do not run `npm test` inside `emulators:exec` — that
