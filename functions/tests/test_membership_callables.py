@@ -1022,6 +1022,38 @@ class TestDeleteAccount(_MemberManagementCase):
                 self.delete(scouterName=name)
                 self.assertEqual((self.nameOn('empty'), self.nameOn('other')), (' ', 'Dana'))
 
+    def test_takes_the_other_names_that_the_person_typed(self):
+        self.names(('old', 'teamA', 'Bobinator'), ('tablet', 'teamB', ' b.  smith'),
+                   ('device', 'teamB', 'Bobby'), ('part', 'teamA', 'Bobinator 2'),
+                   ('empty', 'teamA', ''))
+        self.delete(scouterName='Bobby', otherNames=['bobinator', 'B. Smith', ' ', 5, None])
+        for report_id in ('old', 'tablet', 'device'):
+            self.assertEqual(self.nameOn(report_id), 'Deleted scout')
+        self.assertEqual(self.nameOn('part'), 'Bobinator 2')
+        self.assertEqual(self.nameOn('empty'), '')
+
+    def test_a_team_that_the_person_was_never_in_keeps_its_names(self):
+        self.db.docs['teams/teamC'] = {'name': '1318', 'ownerId': 'carol'}
+        self.db.docs['teams/teamC/members/carol'] = {'role': 'admin'}
+        # The marker of another person must not count.
+        self.db.docs['teams/teamC/removedMembers/dana'] = {
+            'removedBy': 'dana', 'removedAt': datetime.now(timezone.utc)}
+        self.names(('typed', 'teamC', 'Bobinator'), ('device', 'teamC', 'Bobby'),
+                   ('account', 'teamC', 'Bob'), ('mine', 'teamA', 'Bobinator'))
+        self.delete(scouterName='Bobby', otherNames=['Bobinator'])
+        self.assertEqual([self.nameOn(r) for r in ('typed', 'device', 'account', 'mine')],
+                         ['Bobinator', 'Bobby', 'Bob', 'Deleted scout'])
+
+    def test_other_names_that_are_no_list_are_refused(self):
+        """To ignore them would delete the account and leave the names."""
+        before = copy.deepcopy(self.db.docs)
+        for names in ('Dana', {'a': 'Dana'}, 5, ['x'] * 21):
+            with self.subTest(names=names):
+                self.assertDenied(https_fn.FunctionsErrorCode.INVALID_ARGUMENT, 'delete_account', 'bob',
+                                  {'otherNames': names})
+                self.assertEqual(self.db.docs, before)
+                self.assertIn('bob', self.accounts)
+
     def test_the_name_goes_from_a_team_that_the_person_left(self):
         self.call('leave_team', 'bob', {'teamId': 'teamB'})
         self.names(('left', 'teamB', 'Bob'))

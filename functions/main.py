@@ -911,6 +911,26 @@ def _require_no_owned_team(db, uid: str) -> None:
         f"You own {owned}. Transfer or delete {them} first, then delete your account.")
 
 
+# More than a person can have used, and few enough for one small request.
+_MAX_OTHER_NAMES = 20
+
+
+def _other_names(data: dict) -> list:
+    """The names that a person typed for delete_account. Refuses a value that it
+    cannot use: without an error, the account would go and the names would stay."""
+    names = data.get('otherNames')
+    if names is None:
+        return []
+    if not isinstance(names, list):
+        raise https_fn.HttpsError(https_fn.FunctionsErrorCode.INVALID_ARGUMENT,
+                                  "The other names must be a list.")
+    if len(names) > _MAX_OTHER_NAMES:
+        raise https_fn.HttpsError(
+            https_fn.FunctionsErrorCode.INVALID_ARGUMENT,
+            f"Enter {_MAX_OTHER_NAMES} other names or fewer.")
+    return names
+
+
 # Takes the place of a name. Not empty: installed apps show "scouted by" before it.
 _DELETED_SCOUT = 'Deleted scout'
 
@@ -987,9 +1007,9 @@ def delete_account(req: https_fn.CallableRequest) -> dict:
     It reads no user id from the request. An owner must transfer or delete their
     team first. The reports stay with the team, without the name of this person.
     They hold no user id, so this looks for the name and the email address of the
-    account, and for the `scouterName` that the app has stored. The person picks
-    that name, so this changes only the reports from before they left the team or
-    were removed.
+    account, for the `scouterName` that the app has stored, and for the
+    `otherNames` that the person typed. The person picks these names, so this
+    changes only the reports from before they left the team or were removed.
 
     The mark comes first, so nobody can give this person a team after the check
     for owned teams. The account goes last. If a step before that fails, the
@@ -1012,11 +1032,12 @@ def delete_account(req: https_fn.CallableRequest) -> dict:
             # its members. That must not stop this person.
             member_snap.reference.delete()
 
+    data = req.data or {}
     profile = db.collection('users').document(uid).get().to_dict() or {}
     token = req.auth.token
     names = {_comparable_name(name) for name in (
         profile.get('displayName'), profile.get('email'), token.get('name'),
-        token.get('email'), (req.data or {}).get('scouterName'))} - {''}
+        token.get('email'), data.get('scouterName'), *_other_names(data))} - {''}
 
     this_mark = _mark_account(db, uid)
     if this_mark is None:
