@@ -14,6 +14,7 @@ Future<void> _show(
   Map<String, dynamic> gameData, {
   bool isSynced = false,
   String comments = '',
+  String gameId = '',
   Size size = const Size(800, 4000), // tall enough to build every section
 }) async {
   tester.view.physicalSize = size;
@@ -40,6 +41,7 @@ Future<void> _show(
               eventId: 'teamA_e',
               teamId: 'teamA',
               programType: program,
+              gameId: gameId,
             ),
           ),
         ),
@@ -91,21 +93,41 @@ const _shared = {
 };
 
 void main() {
-  for (final textScale in [1.0, 1.5, 2.0]) {
-    testWidgets('the header parts do not overlap at text scale $textScale', (
-      tester,
-    ) async {
-      tester.platformDispatcher.textScaleFactorTestValue = textScale;
-      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      await _show(tester, 'FRC', {}, size: const Size(800, 900));
+  // 360 is a narrow phone.
+  for (final (width, textScale) in [
+    for (final width in [360.0, 800.0])
+      for (final textScale in [1.0, 1.5, 2.0]) (width, textScale),
+  ]) {
+    testWidgets(
+      'the header parts do not overlap at width $width, text scale $textScale',
+      (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = textScale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        // An unknown game has no sections. With the wide test font, their
+        // rows overflow at 360.
+        await _show(
+          tester,
+          'FRC',
+          {},
+          gameId: 'unknown',
+          size: Size(width, 900),
+        );
 
-      final badge = tester.getRect(find.text('M1'));
-      final alliance = tester.getRect(find.text('red alliance'));
-      final title = tester.getRect(find.text('team 4198'));
-      expect(alliance.top, greaterThan(badge.bottom));
-      expect(title.top, greaterThanOrEqualTo(alliance.bottom + 8));
-      expect(title.center.dx, moreOrLessEquals(400, epsilon: 1));
-    });
+        final badge = tester.getRect(find.text('M1'));
+        final alliance = tester.getRect(find.text('red alliance'));
+        var title = tester.getRect(find.text('team 4198'));
+        expect(alliance.top, greaterThan(badge.bottom));
+        expect(title.top, greaterThanOrEqualTo(alliance.bottom + 8));
+        expect(title.center.dx, moreOrLessEquals(width / 2, epsilon: 1));
+
+        // Collapsed, the title stays between the two buttons of the app bar.
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -600));
+        await tester.pumpAndSettle();
+        title = tester.getRect(find.text('team 4198'));
+        expect(title.left, greaterThan(55.9));
+        expect(title.right, lessThan(width - 55.9));
+      },
+    );
   }
 
   for (final (program, extra) in [

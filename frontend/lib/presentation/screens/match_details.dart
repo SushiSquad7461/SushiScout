@@ -152,7 +152,8 @@ class _MatchDetailsScreenState extends ConsumerState<MatchDetailsScreen> {
         slivers: [
           // Large app bar with team info
           SliverAppBar.large(
-            expandedHeight: 200,
+            // Grows with the title, so large text does not shrink the badge.
+            expandedHeight: 140 + titleSpace,
             backgroundColor: AppTheme.chrome(brand),
             foregroundColor: AppTheme.onChrome(brand),
             actions: [
@@ -164,14 +165,20 @@ class _MatchDetailsScreenState extends ConsumerState<MatchDetailsScreen> {
             ],
             flexibleSpace: FlexibleSpaceBar(
               centerTitle: true,
-              title: Text(
-                "team ${match.teamNumber}",
-                // A bare TextStyle inherits no family — this was rendering in
-                // the default face rather than Sushi Sans.
-                style: AppTheme.display(
-                  brand,
-                  size: 24,
-                  color: AppTheme.onChrome(brand),
+              // Keeps the title clear of the back and the edit button.
+              titlePadding: const EdgeInsetsDirectional.fromSTEB(56, 0, 56, 16),
+              // One line, because titleSpace has room for one line only.
+              title: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  "team ${match.teamNumber}",
+                  // A bare TextStyle inherits no family — this was rendering in
+                  // the default face rather than Sushi Sans.
+                  style: AppTheme.display(
+                    brand,
+                    size: 24,
+                    color: AppTheme.onChrome(brand),
+                  ),
                 ),
               ),
               background: SafeArea(
