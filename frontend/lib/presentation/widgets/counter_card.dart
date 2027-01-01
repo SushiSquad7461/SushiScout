@@ -214,7 +214,7 @@ class _CounterCardState extends State<CounterCard> {
                           b,
                           size: 19,
                           color: colorScheme.onSurface,
-                        ).merge(AppTheme.tabular),
+                        ),
                       ),
                     ),
                   ),

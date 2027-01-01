@@ -166,7 +166,7 @@ class _MatchDetailsScreenState extends ConsumerState<MatchDetailsScreen> {
                   brand,
                   size: 24,
                   color: AppTheme.onChrome(brand),
-                ).merge(AppTheme.tabular),
+                ),
               ),
               background: SafeArea(
                 child: Center(
@@ -178,9 +178,9 @@ class _MatchDetailsScreenState extends ConsumerState<MatchDetailsScreen> {
                         decoration: BoxDecoration(color: allianceColor),
                         child: Text(
                           "M${match.matchNumber}",
-                          style: theme.textTheme.headlineLarge
-                              ?.copyWith(color: brand.paper)
-                              .merge(AppTheme.tabular),
+                          style: theme.textTheme.headlineLarge?.copyWith(
+                            color: brand.paper,
+                          ),
                         ),
                       ),
                       const SizedBox(height: AppTheme.spacingSm),
@@ -499,7 +499,7 @@ class _DataRow extends StatelessWidget {
           Flexible(
             child: Text(
               value,
-              style: theme.textTheme.bodyMedium?.merge(AppTheme.tabular),
+              style: theme.textTheme.bodyMedium,
               textAlign: TextAlign.end,
             ),
           ),

@@ -124,8 +124,9 @@ abstract final class AppTheme {
   // Typography
   // ---------------------------------------------------------------------------
 
-  /// Digits of one width. Merge this into the style of each number that can
-  /// change on the screen, so that the text around it does not move.
+  /// Digits of one width, so that a number does not move while it changes. Only
+  /// the match timer and the point counters use it. In Sushi Sans it makes a "1"
+  /// look loose, so other numbers stay proportional.
   ///
   /// Sushi Sans gets this feature from `scripts/add_tabular_digits.py`.
   static const TextStyle tabular = TextStyle(
@@ -400,8 +401,6 @@ abstract final class AppTheme {
         labelStyle: label(brand, color: cs.onSurfaceVariant),
         floatingLabelStyle: label(brand, color: cs.onSurface),
         hintStyle: helper(brand, size: 15, color: cs.onSurfaceVariant),
-        // The "3/8" under a field with a length limit.
-        counterStyle: tabular,
       ),
 
       bottomSheetTheme: BottomSheetThemeData(

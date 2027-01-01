@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/repositories/rejected_writes.dart';
 import '../providers/auth_provider.dart';
-import '../theme/app_theme.dart';
 
 /// Tells the scout when the server refuses a save or an edit.
 ///
@@ -47,9 +46,7 @@ class RejectedWriteBanner extends ConsumerWidget {
                 child: SingleChildScrollView(
                   child: Text(
                     _describe(writes),
-                    style: TextStyle(
-                      color: colorScheme.onErrorContainer,
-                    ).merge(AppTheme.tabular),
+                    style: TextStyle(color: colorScheme.onErrorContainer),
                   ),
                 ),
               );

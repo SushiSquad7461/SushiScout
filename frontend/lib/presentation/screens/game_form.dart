@@ -327,7 +327,6 @@ class _GameFormState extends ConsumerState<GameForm>
             Expanded(
               child: TextFormField(
                 controller: _matchNumberCtrl,
-                style: AppTheme.tabular,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
                   labelText: "match #",
@@ -348,7 +347,6 @@ class _GameFormState extends ConsumerState<GameForm>
             Expanded(
               child: TextFormField(
                 controller: _teamNumberCtrl,
-                style: AppTheme.tabular,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
                   labelText: "team #",
@@ -654,12 +652,10 @@ class _GameFormState extends ConsumerState<GameForm>
                   ),
                   child: Text(
                     "$value/5",
-                    style: theme.textTheme.labelLarge
-                        ?.copyWith(
-                          color: colorScheme.onPrimaryContainer,
-                          fontWeight: FontWeight.bold,
-                        )
-                        .merge(AppTheme.tabular),
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: colorScheme.onPrimaryContainer,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
               ],
@@ -694,18 +690,16 @@ class _GameFormState extends ConsumerState<GameForm>
               children: [
                 Text(
                   "Team $_teamNumber",
-                  style: theme.textTheme.headlineMedium
-                      ?.copyWith(
-                        color: allianceColor,
-                        fontWeight: FontWeight.bold,
-                      )
-                      .merge(AppTheme.tabular),
+                  style: theme.textTheme.headlineMedium?.copyWith(
+                    color: allianceColor,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
                 Text(
                   "Match $_matchNumber • $_alliance Alliance",
-                  style: theme.textTheme.bodyLarge
-                      ?.copyWith(color: colorScheme.onSurfaceVariant)
-                      .merge(AppTheme.tabular),
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ],
             ),
@@ -889,9 +883,9 @@ class _ReviewRow extends StatelessWidget {
           ),
           Text(
             value,
-            style: theme.textTheme.bodyMedium
-                ?.copyWith(fontWeight: FontWeight.w600)
-                .merge(AppTheme.tabular),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ],
       ),

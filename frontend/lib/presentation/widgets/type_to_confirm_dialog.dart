@@ -54,8 +54,6 @@ class _TypeToConfirmDialogState extends State<TypeToConfirmDialog> {
           const SizedBox(height: AppTheme.spacingSm),
           TextField(
             controller: _ctrl,
-            // The word can be a team number.
-            style: AppTheme.tabular,
             autofocus: true,
             decoration: InputDecoration(labelText: widget.fieldLabel),
             onChanged: (_) => setState(() {}),

@@ -181,7 +181,6 @@ class _TeamSelectScreenState extends ConsumerState<TeamSelectScreen>
           
           TextField(
             controller: _teamNameController,
-            style: AppTheme.tabular,
             keyboardType: TextInputType.number,
             inputFormatters: [
               FilteringTextInputFormatter.digitsOnly,
