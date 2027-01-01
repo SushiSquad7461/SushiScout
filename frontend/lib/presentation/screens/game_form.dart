@@ -694,16 +694,18 @@ class _GameFormState extends ConsumerState<GameForm>
               children: [
                 Text(
                   "Team $_teamNumber",
-                  style: theme.textTheme.headlineMedium?.copyWith(
-                    color: allianceColor,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: theme.textTheme.headlineMedium
+                      ?.copyWith(
+                        color: allianceColor,
+                        fontWeight: FontWeight.bold,
+                      )
+                      .merge(AppTheme.tabular),
                 ),
                 Text(
                   "Match $_matchNumber • $_alliance Alliance",
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
+                  style: theme.textTheme.bodyLarge
+                      ?.copyWith(color: colorScheme.onSurfaceVariant)
+                      .merge(AppTheme.tabular),
                 ),
               ],
             ),
@@ -887,9 +889,9 @@ class _ReviewRow extends StatelessWidget {
           ),
           Text(
             value,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              fontWeight: FontWeight.w600,
-            ),
+            style: theme.textTheme.bodyMedium
+                ?.copyWith(fontWeight: FontWeight.w600)
+                .merge(AppTheme.tabular),
           ),
         ],
       ),

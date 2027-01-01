@@ -26,8 +26,15 @@ FONT = Path(__file__).resolve().parents[1] / "assets/fonts/SushiSans-Regular.ttf
 def main() -> None:
     font = TTFont(FONT, recalcTimestamp=False)
     if "GSUB" in font:
-        print("The font already has a GSUB table. Nothing changed.")
-        return
+        features = font["GSUB"].table.FeatureList.FeatureRecord
+        if any(record.FeatureTag == "tnum" for record in features):
+            print("The font already has tnum. Nothing changed.")
+            return
+        # addOpenTypeFeaturesFromString replaces the whole table.
+        raise SystemExit(
+            "The font has a GSUB table without tnum. Nothing changed, "
+            "because this script would replace that table."
+        )
 
     cmap = font.getBestCmap()
     digits = [cmap[ord(digit)] for digit in "0123456789"]

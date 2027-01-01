@@ -78,11 +78,11 @@ class MatchSearchDelegate extends SearchDelegate<MatchReport?> {
                 style: TextStyle(
                   color: allianceColor,
                   fontWeight: FontWeight.bold,
-                ),
+                ).merge(AppTheme.tabular),
               ),
             ),
           ),
-          title: Text("Team ${match.teamNumber}"),
+          title: Text("Team ${match.teamNumber}", style: AppTheme.tabular),
           subtitle: Text("scouted by ${match.scouterName}"),
           trailing: const Icon(Icons.chevron_right),
           onTap: () {
