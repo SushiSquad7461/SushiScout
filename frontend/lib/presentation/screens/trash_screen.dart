@@ -298,10 +298,12 @@ class _TrashCard extends StatelessWidget {
                   child: Center(
                     child: Text(
                       "${match.matchNumber}",
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        color: allianceColor,
-                        fontWeight: FontWeight.bold,
-                      ),
+                      style: theme.textTheme.titleMedium
+                          ?.copyWith(
+                            color: allianceColor,
+                            fontWeight: FontWeight.bold,
+                          )
+                          .merge(AppTheme.tabular),
                     ),
                   ),
                 ),
@@ -315,9 +317,9 @@ class _TrashCard extends StatelessWidget {
                     children: [
                       Text(
                         "Team ${match.teamNumber}",
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
+                        style: theme.textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w600)
+                            .merge(AppTheme.tabular),
                       ),
                       const SizedBox(height: 2),
                       Text(

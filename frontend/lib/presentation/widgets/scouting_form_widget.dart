@@ -189,7 +189,10 @@ class RobotDiedTimeAndReason extends StatelessWidget {
             onTap: () => _editTime(context),
             child: Chip(
               avatar: const Icon(Icons.timer_outlined, size: 18),
-              label: Text('died at ${formatMmSs(diedAtSeconds!)}'),
+              label: Text(
+                'died at ${formatMmSs(diedAtSeconds!)}',
+                style: AppTheme.tabular,
+              ),
             ),
           ),
         const SizedBox(height: AppTheme.spacingSm),
@@ -266,6 +269,7 @@ class _DiedTimeDialogState extends State<_DiedTimeDialog> {
           Expanded(
             child: TextField(
               controller: _minutesCtrl,
+              style: AppTheme.tabular,
               keyboardType: TextInputType.number,
               decoration: _decoration('min', _minutesCtrl),
             ),
@@ -274,6 +278,7 @@ class _DiedTimeDialogState extends State<_DiedTimeDialog> {
           Expanded(
             child: TextField(
               controller: _secondsCtrl,
+              style: AppTheme.tabular,
               keyboardType: TextInputType.number,
               decoration: _decoration('sec', _secondsCtrl),
             ),

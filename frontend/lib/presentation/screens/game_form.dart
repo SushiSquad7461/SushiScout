@@ -327,6 +327,7 @@ class _GameFormState extends ConsumerState<GameForm>
             Expanded(
               child: TextFormField(
                 controller: _matchNumberCtrl,
+                style: AppTheme.tabular,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
                   labelText: "match #",
@@ -347,6 +348,7 @@ class _GameFormState extends ConsumerState<GameForm>
             Expanded(
               child: TextFormField(
                 controller: _teamNumberCtrl,
+                style: AppTheme.tabular,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
                   labelText: "team #",
@@ -652,10 +654,12 @@ class _GameFormState extends ConsumerState<GameForm>
                   ),
                   child: Text(
                     "$value/5",
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: colorScheme.onPrimaryContainer,
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: theme.textTheme.labelLarge
+                        ?.copyWith(
+                          color: colorScheme.onPrimaryContainer,
+                          fontWeight: FontWeight.bold,
+                        )
+                        .merge(AppTheme.tabular),
                   ),
                 ),
               ],

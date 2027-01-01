@@ -328,9 +328,9 @@ class _TeamSettingsSectionState extends ConsumerState<TeamSettingsSection> {
                 : isAdmin
                 ? 'Admin'
                 : 'Member'} · ${_memberCount(current)}',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-            ),
+            style: theme.textTheme.bodySmall
+                ?.copyWith(color: colorScheme.onSurfaceVariant)
+                .merge(AppTheme.tabular),
           ),
           const SizedBox(height: AppTheme.spacingXs),
           // Regenerate belongs beside the code it acts on, right-aligned.
@@ -433,7 +433,7 @@ class _TeamSettingsSectionState extends ConsumerState<TeamSettingsSection> {
               active ? Icons.check_box : Icons.check_box_outline_blank,
             ),
             title: Text(t.name),
-            subtitle: Text(_memberCount(t)),
+            subtitle: Text(_memberCount(t), style: AppTheme.tabular),
             onTap: active ? null : () => _switch(t.id),
           );
         }),
@@ -482,6 +482,7 @@ class _TeamSettingsSectionState extends ConsumerState<TeamSettingsSection> {
             Expanded(
               child: TextField(
                 controller: _createCtrl,
+                style: AppTheme.tabular,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
                   labelText: 'new team number',

@@ -124,6 +124,14 @@ abstract final class AppTheme {
   // Typography
   // ---------------------------------------------------------------------------
 
+  /// Digits of one width. Merge this into the style of each number that can
+  /// change on the screen, so that the text around it does not move.
+  ///
+  /// Sushi Sans gets this feature from `scripts/add_tabular_digits.py`.
+  static const TextStyle tabular = TextStyle(
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+
   /// Heading face. Uppercase, tight, geometric — every screen title, section
   /// label, counter label and numeral.
   static TextStyle display(
@@ -392,6 +400,8 @@ abstract final class AppTheme {
         labelStyle: label(brand, color: cs.onSurfaceVariant),
         floatingLabelStyle: label(brand, color: cs.onSurface),
         hintStyle: helper(brand, size: 15, color: cs.onSurfaceVariant),
+        // The "3/8" under a field with a length limit.
+        counterStyle: tabular,
       ),
 
       bottomSheetTheme: BottomSheetThemeData(

@@ -688,9 +688,9 @@ class _MatchCard extends ConsumerWidget {
                         child: Center(
                           child: Text(
                             "${match.matchNumber}",
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              color: AppTheme.onChrome(brand),
-                            ),
+                            style: theme.textTheme.titleMedium
+                                ?.copyWith(color: AppTheme.onChrome(brand))
+                                .merge(AppTheme.tabular),
                           ),
                         ),
                       ),
@@ -707,15 +707,19 @@ class _MatchCard extends ConsumerWidget {
                             // alone \u2014 the design has no separate chip here.
                             Text(
                               "q${match.matchNumber} \u2022 team ${match.teamNumber}",
-                              style: theme.textTheme.titleMedium,
+                              style: theme.textTheme.titleMedium?.merge(
+                                AppTheme.tabular,
+                              ),
                               overflow: TextOverflow.ellipsis,
                             ),
                             const SizedBox(height: 2),
                             Text(
                               summary,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                              ),
+                              style: theme.textTheme.bodyMedium
+                                  ?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
+                                  )
+                                  .merge(AppTheme.tabular),
                               overflow: TextOverflow.ellipsis,
                             ),
                             if (match.scouterName.isNotEmpty) ...[

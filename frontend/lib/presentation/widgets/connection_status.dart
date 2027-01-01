@@ -122,9 +122,9 @@ class ConnectionStatusBar extends ConsumerWidget {
               Expanded(
                 child: Text(
                   status.message,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: foreground),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: foreground)
+                      .merge(AppTheme.tabular),
                 ),
               ),
             ],
@@ -201,7 +201,7 @@ class EventSyncRow extends ConsumerWidget {
               brand,
               size: 13,
               color: colorScheme.onSurfaceVariant,
-            ),
+            ).merge(AppTheme.tabular),
           ),
         ],
       ),
