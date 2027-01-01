@@ -158,10 +158,9 @@ class _CounterCardState extends State<CounterCard> {
                           value.toString(),
                           maxLines: 1,
                           softWrap: false,
-                          style: theme.textTheme.displayMedium?.copyWith(
-                            color: colorScheme.onSurface,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
+                          style: theme.textTheme.displayMedium
+                              ?.copyWith(color: colorScheme.onSurface)
+                              .merge(AppTheme.tabular),
                         ),
                       ),
                     ),

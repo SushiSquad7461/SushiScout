@@ -417,7 +417,7 @@ class _MatchTimerState extends State<MatchTimer> {
                           size: 24,
                           letterSpacing: 0.02,
                           color: onChrome,
-                        ),
+                        ).merge(AppTheme.tabular),
                       ),
                     ),
                   ),

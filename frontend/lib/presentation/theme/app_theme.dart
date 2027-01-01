@@ -124,6 +124,15 @@ abstract final class AppTheme {
   // Typography
   // ---------------------------------------------------------------------------
 
+  /// Digits of one width, so that a number does not move while it changes. Only
+  /// the match timer and the point counters use it. In Sushi Sans it makes a "1"
+  /// look loose, so other numbers stay proportional.
+  ///
+  /// Sushi Sans gets this feature from `scripts/add_tabular_digits.py`.
+  static const TextStyle tabular = TextStyle(
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+
   /// Heading face. Uppercase, tight, geometric — every screen title, section
   /// label, counter label and numeral.
   static TextStyle display(
