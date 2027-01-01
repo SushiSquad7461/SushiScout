@@ -142,6 +142,11 @@ class _MatchDetailsScreenState extends ConsumerState<MatchDetailsScreen> {
 
     final game = ref.watch(gameCatalogProvider).ofReport(match);
 
+    // The title lies on top of the header, at its bottom edge, 1.5 times its
+    // font size. The badge and the alliance label must stay above it.
+    final titleSpace =
+        16 + MediaQuery.textScalerOf(context).scale(24) * 1.5 + 8;
+
     return Scaffold(
       body: CustomScrollView(
         slivers: [
@@ -158,6 +163,7 @@ class _MatchDetailsScreenState extends ConsumerState<MatchDetailsScreen> {
               ),
             ],
             flexibleSpace: FlexibleSpaceBar(
+              centerTitle: true,
               title: Text(
                 "team ${match.teamNumber}",
                 // A bare TextStyle inherits no family — this was rendering in
@@ -169,45 +175,52 @@ class _MatchDetailsScreenState extends ConsumerState<MatchDetailsScreen> {
                 ),
               ),
               background: SafeArea(
-                child: Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(AppTheme.spacingMd),
-                        decoration: BoxDecoration(color: allianceColor),
-                        child: Text(
-                          "M${match.matchNumber}",
-                          style: theme.textTheme.headlineLarge?.copyWith(
-                            color: brand.paper,
+                child: Padding(
+                  padding: EdgeInsets.only(bottom: titleSpace),
+                  child: Center(
+                    // Large system text shrinks to fit instead of overflowing.
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(AppTheme.spacingMd),
+                            decoration: BoxDecoration(color: allianceColor),
+                            child: Text(
+                              "M${match.matchNumber}",
+                              style: theme.textTheme.headlineLarge?.copyWith(
+                                color: brand.paper,
+                              ),
+                            ),
                           ),
-                        ),
+                          const SizedBox(height: AppTheme.spacingSm),
+                          // Alliance pill. Paper fill with ink text, per the
+                          // design — an alliance-coloured outline around
+                          // alliance-coloured text was unreadable on the chrome.
+                          // The M-badge above already carries the alliance colour.
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppTheme.spacingSm,
+                              vertical: AppTheme.spacingXs,
+                            ),
+                            decoration: BoxDecoration(
+                              color: brand.paper,
+                              border: Border.all(
+                                color: brand.ink,
+                                width: AppTheme.ruleWidth,
+                              ),
+                            ),
+                            child: Text(
+                              "${match.alliance.toLowerCase()} alliance",
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                color: AppTheme.onFill(brand, brand.paper),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: AppTheme.spacingSm),
-                      // Alliance pill. Paper fill with ink text, per the
-                      // design — an alliance-coloured outline around
-                      // alliance-coloured text was unreadable on the chrome.
-                      // The M-badge above already carries the alliance colour.
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppTheme.spacingSm,
-                          vertical: AppTheme.spacingXs,
-                        ),
-                        decoration: BoxDecoration(
-                          color: brand.paper,
-                          border: Border.all(
-                            color: brand.ink,
-                            width: AppTheme.ruleWidth,
-                          ),
-                        ),
-                        child: Text(
-                          "${match.alliance.toLowerCase()} alliance",
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            color: AppTheme.onFill(brand, brand.paper),
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -237,13 +250,15 @@ class _MatchDetailsScreenState extends ConsumerState<MatchDetailsScreen> {
                     color: colorScheme.onSurfaceVariant,
                   ),
                   const SizedBox(width: AppTheme.spacingXs),
-                  Text(
-                    "scouted by ${match.scouterName}",
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
+                  // Takes the room that the chips leave, and wraps in it.
+                  Expanded(
+                    child: Text(
+                      "scouted by ${match.scouterName}",
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
-                  const Spacer(),
                   // Program type chip — square and outlined from the chip
                   // theme; an accent tint on a surface is what the Initiative
                   // rules out, so no container fill here. No avatar: the

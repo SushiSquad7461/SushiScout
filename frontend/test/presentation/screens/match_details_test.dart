@@ -14,9 +14,9 @@ Future<void> _show(
   Map<String, dynamic> gameData, {
   bool isSynced = false,
   String comments = '',
+  Size size = const Size(800, 4000), // tall enough to build every section
 }) async {
-  // Tall enough to build every section.
-  tester.view.physicalSize = const Size(800, 4000);
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
@@ -91,6 +91,23 @@ const _shared = {
 };
 
 void main() {
+  for (final textScale in [1.0, 1.5, 2.0]) {
+    testWidgets('the header parts do not overlap at text scale $textScale', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = textScale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _show(tester, 'FRC', {}, size: const Size(800, 900));
+
+      final badge = tester.getRect(find.text('M1'));
+      final alliance = tester.getRect(find.text('red alliance'));
+      final title = tester.getRect(find.text('team 4198'));
+      expect(alliance.top, greaterThan(badge.bottom));
+      expect(title.top, greaterThanOrEqualTo(alliance.bottom + 8));
+      expect(title.center.dx, moreOrLessEquals(400, epsilon: 1));
+    });
+  }
+
   for (final (program, extra) in [
     ('FRC', {'auto_fuel': 3, 'driver_skill': 1}),
     ('FTC', {'hive_tips_auto': 3, 'driver_quality': 1.0}),
